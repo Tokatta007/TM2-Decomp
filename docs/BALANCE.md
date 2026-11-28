@@ -97,7 +97,7 @@ an option); bit 15 overlaps bit 6's 7a (with bit 15 set, 7a's refusals never tri
 effect). Machine guns: request 41 built no bit (12.7);
 round 3's bit 20 removes the coin flip (13.3). Request 45 split bit 8 into bits 8, 21, 22 (one per car, 14.1).
 
-The word is full. Since request 124 a second word, `portBalance2` (`TM2_BAL2_*`, `TM2_BAL2_ALL` = `0xB`), holds
+The word is full. Since request 124 a second word, `portBalance2` (`TM2_BAL2_*`, `TM2_BAL2_ALL` = `0x1B`), holds
 the newer rules, latched with this one (section 26.1).
 
 ### 2.2 Storage (`.port_bss`, every variant; `config/US/port_variant_arrays.tsv`, after `portHumanRadarBlink`)
@@ -1883,7 +1883,7 @@ rules as the first:
 | `portBalanceLive2` | `portBalanceLatch` (roundStart) | this round's copy, read by the gates; the port reads it, never writes it |
 
 Both are `.port_bss` in every variant, after `portCarTeam` (`config/US/port_variant_arrays.tsv`). Read their
-addresses from the link's `symbols.tsv`. `TM2_BAL2_ALL` (`0xB` since request 127) is the word for Vanilla Plus
+addresses from the link's `symbols.tsv`. `TM2_BAL2_ALL` (`0x1B` since request 131) is the word for Vanilla Plus
 and online.
 
 | bit | mask | item | name | rule |
@@ -1892,6 +1892,7 @@ and online.
 | 1 | 0x0002 | 125 | `TM2_BAL2_SWOOP_PASS` | Dark Tooth's swoop passes a pickup's hit box, ids 401..480: the boss's and a player's Dark Tooth's (26.4) |
 | 2 | 0x0004 | 127 | `TM2_BAL2_MINE_AGE` | mode A: a mine is removed (silently) `portBalanceMineSeconds` after it was laid (27); not in `TM2_BAL2_ALL` |
 | 3 | 0x0008 | 127 | `TM2_BAL2_MINE_ORPHAN` | mode B, the default: a mine is removed `portBalanceMineSeconds` after its owner's car was destroyed (27) |
+| 4 | 0x0010 | 131 | `TM2_BAL2_AI_LAVA` | a computer car in lava loses HP as a human does, Minion included (28) |
 
 ### 26.2 What happens in retail (CONFIRMED in the C; the same on the PS1)
 
@@ -2068,3 +2069,42 @@ below. With `portBalance` bit 2 clear, retail's 300 calls also remove a mine, wh
 Not tested in game. To test: a battle with mines (Vanilla Plus): a computer car lays mines and is destroyed, and 15
 seconds later its mines are gone; a live driver's mines stay. With mode A every mine goes 15 seconds after it was
 laid.
+
+## 28. Request 131 (2026-11-28): computer cars burn in lava (`portBalance2` bit 4)
+
+### 28.1 Retail (CONFIRMED in the C)
+
+`carGroundEffects` (800ED128, `car_wheels.c`): with all four wheels on one ground-class-2 section (lava: Amazonia,
+Los Angeles section 14) a car splashes and smokes, and every 61 ticks it loses 3 HP if it "burns":
+
+| Car | Burns when |
+|---|---|
+| a player's | `stats.damageable` (+0xA8): always, but for the invulnerability cheat and eternal life |
+| a computer car's | its byte +0x3A, never for Minion (type 0xE0) |
+
+The AI's +0x3A is a range flag (`r4` in `ai_steps.c`). `aiUpdateTargetRange` (800E8604) sets it every tick while the
+car is active and alive. It is 1 when the car's current target is within 4,320 and within `range_far`, which is
+2,000 for every computer car (`aiCarStart`). The chase override (+0x455 with +0x468 > 0) lifts the 4,320 limit.
+So a computer car loses nothing in the lava unless it is near its target. With 16 cars a target is more often far
+away, so more computer cars sit in the lava unharmed. The rule itself is the disc's.
+
+### 28.2 Built: `portBalanceAiBurns(type, in_range)` (bit 4, `TM2_BAL2_AI_LAVA`)
+
+- **The gate:** with `TM2_PORT_BALANCE`, `carGroundEffects` takes a computer car's `burns` from
+  `portBalanceAiBurns(type, +0x3A)`. With the bit clear that is retail's (0 for 0xE0, else the flag). With it, 1:
+  every computer car burns, Minion too, as a player does.
+- **Unchanged:** the splash, the wheel effects, the sounds, the light and the 61-tick timer. Only who loses the 3 HP
+  changes. Request 38's hazards switch (`portArenaOff(TM2_ARENA_LAVA)`, `ARENA_SWITCHES.md` G2) is in the same test
+  as before, so with the hazards off nobody loses HP, players and computer cars alike.
+- **Online:** latched with the rest of `portBalance2` at `roundStart`, so it is the same on every machine. No
+  `rand()`. It is in `TM2_BAL2_ALL` (now `0x1B`) for Vanilla Plus and online.
+
+**Checked:** `tools/check_balance.py` G33:
+- `carGroundEffects` calls `portBalanceAiBurns` once, `burns` is its result, and the burn test still reads the
+  hazards switch before the 3 HP.
+- A LinkMips run of `portBalanceAiBurns` for six types (Minion's included), both flags and four words: retail's
+  value with the bit clear, 1 with it.
+
+Not tested in game. To test: Amazonia, hazards on, Vanilla Plus. A computer car in the lava far from its target loses
+HP (3 every second or so), Minion too. With the bit clear only those near their target lose HP. With the hazards
+off nobody does.

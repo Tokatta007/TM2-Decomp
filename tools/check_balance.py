@@ -127,6 +127,10 @@ directory):
      an owner destroyed at step 50 at step 349, even with the owner back at step 100, and never the live owner's; a
      second call in the same step counts nothing; neither bit removes nothing; a removed mine's record and object
      are freed (status, kind, held, the object's +8 and the pointer 0); a remote bomb is never touched.
+   Request 131 (BALANCE.md 28):
+   - G33 computer cars burn in lava (portBalance2 bit 4): carGroundEffects calls portBalanceAiBurns once, and the
+     source keeps the hazards switch and the 3 HP in the same test; run in LinkMips: with the bit clear retail's
+     (0 for Minion 0xE0, else the +0x3A flag), with it 1 for every type and flag; TM2_BAL2_ALL has the bit.
 3. Source: the helpers' block in port_variant_arrays.c has no rand( call (comments stripped); the ten functions that
    size the drop records and mine objects (and the port's PORT_DROPS) use TM2_MAX_DROPS / TM2_MAX_MINE_OBJECTS /
    the live macros, no literal 25 / 23 / 24 left.
@@ -196,6 +200,8 @@ CALLERS = {
     # request 127 (portBalance2 bits 2, 3)
     'portBalanceMineClock': {'weaponDropsUpdate'},
     'portBalanceCarDown': {'portBalanceMineClock'},
+    # request 131 (portBalance2 bit 4)
+    'portBalanceAiBurns': {'carGroundEffects'},
     # request 67 (bit 23)
     'portBalancePickupSlot': {'pickupRespawnTick'},
     'portBalancePickupShowable': {'portBalancePickupSlot'},
@@ -249,6 +255,8 @@ EXPECTED = {
     'bulletSpawn',
     # request 125
     'aiDarkToothBossUpdate',
+    # request 131
+    'carGroundEffects',
     # request 102 item 3
     'fxExplosion6', 'fxExplosion12', 'fxExplosion24', 'fxExplosion48', 'fxExplosion96', 'fxExplosion192', 'fxSmokeBurstPink', 'fxSmokeBurstRed',
 }
@@ -1022,6 +1030,26 @@ def check(out, defined=True):
     report('2. G32 mines\' clocks (portBalance2 bits 2, 3): a mine removed silently its seconds after it was laid / '
            'after its owner was destroyed, once a step (MIPS run)', bad)
 
+    # G33 (request 131)
+    bad = []
+    flow = flow_of('carGroundEffects')
+    if not flow:
+        bad.append('no carGroundEffects')
+    else:
+        bad += list(flow.problems)
+        g = gate_calls(flow, 'portBalanceAiBurns')
+        if len(g) != 1:
+            bad.append('carGroundEffects: portBalanceAiBurns x%d (want once)' % len(g))
+    body = strip_comments(c_body(ROOT / 'src/semantic/car_wheels.c', 'carGroundEffects'))
+    if not re.search(r'burns\s*=\s*portBalanceAiBurns\s*\(\s*type\s*,\s*AI\(car\)->f03A\s*\)', body):
+        bad.append('carGroundEffects: burns not from portBalanceAiBurns(type, AI(car)->f03A)')
+    if not re.search(r'if \(burns && !s->f0E && !portArenaOff\(TM2_ARENA_LAVA\)\)\s*#else\s*if \(burns && !s->f0E\)'
+                     r'\s*#endif\s*st->hp -= 3;', body):
+        bad.append('carGroundEffects: the hazards switch and the 3 HP not in the burn test')
+    bad += ai_burns_run(out, link, sizes)
+    report('2. G33 computer cars burn in lava (portBalance2 bit 4): as a human with the bit, Minion too; retail\'s '
+           'range flag without it (MIPS run)', bad)
+
     # 3. source
     bad = []
     pva = (ROOT / 'src/semantic/port_variant_arrays.c').read_text(encoding='utf-8')
@@ -1591,6 +1619,33 @@ def mine_clock_run(out, link, sizes):
         got = run(live2, 600, down, twice)
         if got != want:
             bad.append('%s: removed %s (want %s)' % (label, got, want))
+    return bad
+
+
+def ai_burns_run(out, link, sizes):
+    """G33, request 131: portBalanceAiBurns(type, flag) in check_custom's LinkMips."""
+    need = ('portBalanceAiBurns', 'portBalanceLive2', 'portBalanceLive')
+    miss = [n for n in need if n not in sizes and n not in link.symbols]
+    if miss:
+        return ['not in the link: ' + ', '.join(miss)]
+    from check_rollback import Image
+    from check_custom import LinkMips
+    img = Image(out)
+    hdr = (ROOT / 'include/semantic/port_balance.h').read_text(encoding='utf-8')
+    bit = int(re.search(r'#define TM2_BAL2_AI_LAVA\s+(0x[0-9A-Fa-f]+)', hdr).group(1), 16)
+    every = int(re.search(r'#define TM2_BAL2_ALL\s+(0x[0-9A-Fa-f]+)', hdr).group(1), 16)
+    bad = [] if every & bit else ['TM2_BAL2_ALL lacks TM2_BAL2_AI_LAVA']
+    sym = lambda n: link.symbols[n]['address']
+    for typ in (0x10, 0x30, 0x70, 0xD0, 0xE0, 0xF0):
+        for flag in (0, 1):
+            for live2 in (bit, 0, 0xFFFFFFFF & ~bit, 0xFFFFFFFF):
+                lm = LinkMips(img, {})
+                lm.m.wr(sym('portBalanceLive2'), 4, live2)
+                lm.m.wr(sym('portBalanceLive'), 4, 0xFFFFFFFF)
+                got = lm.run('portBalanceAiBurns', (typ, flag))
+                want = 1 if live2 & bit else (0 if typ == 0xE0 else flag)
+                if got != want:
+                    bad.append('portBalanceAiBurns(%02X, %d), word 2 %X = %d (want %d)' % (typ, flag, live2, got, want))
     return bad
 
 

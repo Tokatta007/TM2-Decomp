@@ -165,7 +165,11 @@
 #define TM2_BAL2_MINE_ORPHAN  0x0008  /* bit 3, request 127 mode B, the default (BALANCE.md 27): a mine is removed
                                          portBalanceMineSeconds after its owner's car was destroyed, whatever its age;
                                          the owner coming back does not stop it. With bit 2 too: whichever comes first */
-#define TM2_BAL2_ALL          0x000B  /* Vanilla Plus and online (bits 0, 1, 3: mode B; mode A is bit 2 in place of 3) */
+#define TM2_BAL2_AI_LAVA      0x0010  /* bit 4, request 131 (BALANCE.md 28): a computer car in lava loses HP as a human
+                                         does, whatever its target's distance (retail: only within range_far of its
+                                         target, the AI's +0x3A), Minion (type 0xE0) included (retail: never). The
+                                         hazards switch (request 38, TM2_ARENA_LAVA) still stops it for everyone */
+#define TM2_BAL2_ALL          0x001B  /* Vanilla Plus and online (bits 0, 1, 3, 4: mode B; mode A is bit 2 in place of 3) */
 #define TM2_BAL2_PICKUP_LAST  480     /* bits 0, 1: the last pickup id (441..480: the +40 "keep" pickups) */
 #define TM2_BAL2_MINE_SECONDS 15      /* bits 2, 3: the seconds when portBalanceMineSeconds is 0 */
 #define TM2_BAL2_MINE_MAX_SECONDS 3600 /* bits 2, 3: portBalanceMineSeconds above this counts as this */
@@ -287,6 +291,9 @@ extern void portBalanceMineClock(void);              /* request 127: weaponDrops
                                                         remove a mine whose time is up (silently) */
 extern int  portBalanceCarDown(int id);             /* request 127: 1 = the car of object id `id` is destroyed (dead
                                                         or HP <= 0) or no car has the id */
+extern int  portBalanceAiBurns(int type, int in_range); /* request 131: carGroundEffects' "an AI car burns" for
+                                                        car type `type` and its +0x3A range flag: 1 with portBalance2
+                                                        bit 4, else retail's (0 for 0xE0, else the flag) */
 extern int  portBalanceSwoopHit(int *res);          /* request 125: hdpQueryPoint's result for Dark Tooth's swoop:
                                                         its hit word (retail), 0 for a pickup's box with portBalance2
                                                         bit 1 */

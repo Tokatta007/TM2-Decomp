@@ -11135,6 +11135,18 @@ int PORT_TEXT portBalanceSwoopHit(int *res)
     return res[0];
 }
 
+/* Request 131 (BALANCE.md 28, portBalance2 bit 4): carGroundEffects' "this computer car burns" in lava, for car
+ * type `type` and its +0x3A flag (aiUpdateTargetRange: the target within range_far). Retail: 0 for Minion (0xE0),
+ * else the flag, so a computer car far from its target loses no HP. With the bit: 1, as a human (whose own test is
+ * stats.damageable, set but for the cheat and eternal life). The caller keeps the hazards switch (request 38) and
+ * the 3 HP every 61 ticks; the splash and effects do not read this. Reads only; no rand(). */
+int PORT_TEXT portBalanceAiBurns(int type, int in_range)
+{
+    if (portBalanceLive2 & TM2_BAL2_AI_LAVA)
+        return 1;
+    return type == 0xE0 ? 0 : in_range;
+}
+
 /* weaponFireEnergyAttack 104 (bit 19): 1 when the energy jump costs nothing: a Grasshopper (by car type: her
  * passive). Her cooldown is the shared tail's, as retail. */
 int PORT_TEXT portBalanceJumpFree(void *car, int human)
