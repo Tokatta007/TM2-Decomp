@@ -22,7 +22,9 @@
 #include "semantic/cars.h"
 #ifdef TM2_PORT_HAZARDS
 #include "semantic/port_hazards.h"   /* request 38 (ARENA_SWITCHES.md) */
-#include "semantic/port_balance.h"   /* request 101 (BALANCE.md 22) */
+#endif
+#if defined(TM2_PORT_HAZARDS) || defined(TM2_PORT_BALANCE)
+#include "semantic/port_balance.h"   /* requests 101, 131 (BALANCE.md 22, 28) */
 #endif
 
 #define HREC(p) ((struct TM2HumanRecord *)(p))
@@ -338,10 +340,14 @@ void __attribute__((section(".text_800ED128"))) carGroundEffects(car, human)
         blk = &AI(car)->weapons;
         obj = aiCarObject(AI(car)->index);
         c = (TM2Wheels *)&AI(car)->wheels;
+#ifdef TM2_PORT_BALANCE
+        burns = portBalanceAiBurns(type, AI(car)->f03A);   /* request 131: portBalance2 bit 4 */
+#else
         if (type == 0xE0)
             burns = 0;
         else
             burns = AI(car)->f03A;
+#endif
         fx = (TM2WheelFx *)AI(car)->state.x2C.fx;
     }
     if (gameGetLevel() == 5) {
