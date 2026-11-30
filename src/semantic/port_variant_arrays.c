@@ -11135,6 +11135,14 @@ int PORT_TEXT portBalanceSwoopHit(int *res)
     return res[0];
 }
 
+/* Request 132 (BALANCE.md 29, portBalance2 bit 5): weaponFireSelected's ricochet bomb found no free pool slot
+ * (weaponRicochetSlotFind's -1). Retail goes on to take the ammo with no bomb launched; with the bit the shot is
+ * refused at no cost. Reads only; no rand(). */
+int PORT_TEXT portBalanceRicochetKeep(int slot)
+{
+    return slot < 0 && (portBalanceLive2 & TM2_BAL2_RICO_KEEP) != 0;
+}
+
 /* Request 131 (BALANCE.md 28, portBalance2 bit 4): carGroundEffects' "this computer car burns" in lava, for car
  * type `type` and its +0x3A flag (aiUpdateTargetRange: the target within range_far). Retail: 0 for Minion (0xE0),
  * else the flag, so a computer car far from its target loses no HP. With the bit: 1, as a human (whose own test is

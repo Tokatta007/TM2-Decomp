@@ -372,13 +372,13 @@ where it builds the settings (and in its drop-in code), not an array size.
 | `TM2_PORT_CAR_DMD_AREA_BYTES` | - | 2 MiB + 2 KB | `portCarDmdArea` (default; every variant) | | 2,099,200 |
 | `TM2_MAX_RADAR_BLIPS` | 12 | 15 | radar lines per HUD record (`hudRadars` entry 0x70 + 64 per blip) | 64 per HUD | 0x430 per HUD |
 | `TM2_MAX_PROJECTILES` | 16 | 48 | `fxRecords` (980 bytes; each takes 2 coordinate systems) | 980 | 47,040 |
-| `TM2_MAX_COORD_SYSTEMS` | 128 | 256 | `csObjectPool` (`csAlloc`) | 296 | 75,776 |
+| `TM2_MAX_COORD_SYSTEMS` | 128 | 288 (352 with `TM2_PORT_BALANCE`; 256 / 320 before request 132) | `csObjectPool` (`csAlloc`) | 296 | 85,248 |
 | `TM2_MAX_SOUND_INSTANCES` | 35 | 64 | `soundInstPool` (0x84) and `portSoundSortList` | 136 | 8,704 |
 | `TM2_MAX_SOUND_REQUESTS` | 35 | 64 | `sndObjPool` and its objects `portSndObjSlots` (retail: main's stack); request 33 step 4, section 16 | 124 | 7,936 |
 | `TM2_MAX_ARCS` | 5 | 16 | `weaponArcs` (taser, lightning) | 20 | 320 |
 | `TM2_MAX_SHIELDS` | 4 | 16 | `weaponShieldPool` { objects[N]; records[N] } | 16 | 256 |
 | `TM2_MAX_REMOTE_BOMBS` | 2 | 16 | `weaponRemoteBombObjects` | 4 | 64 |
-| `TM2_MAX_RICOCHETS` | 10 | 32 | `weaponRicochetPool` { objects[N]; shots[N] } | 52 | 1,664 |
+| `TM2_MAX_RICOCHETS` | 10 | 64 (4 per car since request 132; 32 before) | `weaponRicochetPool` { objects[N]; shots[N] } | 52 | 3,328 |
 | `TM2_MAX_FLAME_EMITTERS` | 2 | 16 | `weaponFlameEmitters` (Thumper) | 32 | 512 |
 | `TM2_MAX_SLAM_RECORDS` | 4 | 17 | `weaponSlamRecords` (Mr. Slam's claw records; the allocator hands out one more than its wrap point) | 18 | 306 |
 | `TM2_MAX_WORLD_MODELS` | 20 | 40 | `renderWorldModels` (car bodies, level models) | 4 | 160 |
@@ -427,13 +427,13 @@ from the build's `symbols.tsv`.
 | `portCarPoolsLive` | 0x803A7920 | 4 | 0x803AB6D8 | 4 | bit 3 latched at the load |
 | `portCarSource` | 0x803A7924 | 224 | 0x803AB6DC | 528 | per load group: port buffers (mods, Q15) |
 | `fxRecords` | 0x803A7A04 | 15,680 | 0x803AB8EC | 47,040 | projectiles (980 bytes) |
-| `csObjectPool` | 0x803AB744 | 37,888 | 0x803B70AC | 75,776 | coordinate systems (0x128) |
+| `csObjectPool` | 0x803AB744 | 37,888 | 0x803B70AC | 85,248 (since request 132; 104,192 with `TM2_PORT_BALANCE`) | coordinate systems (0x128) |
 | `soundInstPool` | 0x803B4B44 | 4,620 | 0x803C98AC | 8,448 | sound instances (0x84) |
 | `portSoundSortList` | 0x803B5D50 | 140 | 0x803CB9AC | 256 | the sound driver's priority list |
 | `weaponArcs` | - | - | 0x803CBAAC | 320 | arcs (only when raised) |
 | `weaponShieldPool` | - | - | 0x803CBBEC | 256 | shields (only when raised) |
 | `weaponRemoteBombObjects` | - | - | 0x803CBCEC | 64 | remote bombs (only when raised) |
-| `weaponRicochetPool` | - | - | 0x803CBD2C | 1,664 | ricochets (only when raised) |
+| `weaponRicochetPool` | - | - | 0x803CBD2C | 3,328 (since request 132) | ricochets (only when raised) |
 | `weaponFlameEmitters` | - | - | 0x803CC3AC | 512 | flame emitters (only when raised) |
 | `weaponSlamRecords` | - | - | 0x803CC5AC | 306 | claw records (only when raised) |
 | `renderWorldModels` | - | - | 0x803CC6E0 | 160 | world models (only when raised) |
@@ -499,7 +499,7 @@ Checked mechanically: `tools/check_car_groups.py <link> --expect-functions` (`EX
 | card screen (Q9) | `sub_8012A910` (`SsInitHot` in `session_runner.cpp`) | more than 9 opponents: the card screen is skipped (the port draws its own line-up) |
 | radar | `hudRadarInit`, `hudRadarPlotCar`, `hudDisplayRadar`, `hudRadarSwapBuffers` | record of 0x70 + 64 x blips bytes, cap `2 * TM2_MAX_RADAR_BLIPS + 1` |
 | projectiles | `projectilesReset`, `fxRecordGet`, `fxRecordsClear`, `missileSetTrailColor`, `fxRecordFindFree`, `missilesCreateObjects`, `missileTrailsInit`, `fxRecordsUpdate` | loops by `TM2_POOL_LIVE(PROJECTILES)`, bounds by the maximum |
-| coordinate systems | `csAlloc` | 256 |
+| coordinate systems | `csAlloc` | 288 (352 with `TM2_PORT_BALANCE`) |
 | sound requests (request 33 step 4, section 16.3) | `sub_8012C8DC` (main), `sndPoolReset`, `sndPoolResetAll`, `sndPoolAlloc` | 64 request objects in `portSndObjSlots` (retail: 35 on main's stack); the allocator hands out the first 35 while bit 3 is clear |
 | sound | `soundDriverInit`, `soundDriverReset`, `soundInstAlloc`, `soundDriverUpdate` | 64 instances; the allocator hands out the first 35 while bit 3 is clear; the priority list is `portSoundSortList` with bit 3 (or more than 35 active), else the scratchpad as retail (it holds 35 pointers before the hit-detection state at 0x1F8000B0) |
 | weapon pools | `weaponArcSlotFind`, `weaponArcsDraw`, `weaponShieldSlotFind`, `weaponShieldsUpdate`, `weaponFireEnergyAttack`, `weaponBombObjectFind`, `weaponDropWrite`, `weaponDropsReset`, `weaponRicochetSlotFind`, `weaponRicochetUpdate`, `weaponFireSelected`, `weaponFlameSlotFind`, `weaponFlameUpdate`, `weaponSlamStateAlloc`, `weaponAssetBind`, `weaponObjectsDetach`, `weaponsRoundReset` | allocators and the load-time object creation by `TM2_POOL_LIVE`, the other loops by the maximum (idle entries are skipped or null) |
@@ -2075,7 +2075,7 @@ way the game removes one), then every reference to it, then the car parked, then
 | drops `weaponDrops` (80184B04, 25): mines, remote bombs | +0x04 dropper id | ended (status, kind, held 0, object hidden and dropped); the record's `drop_armed` 0 |
 | | +0x06 dropper slot | cleared (`portCarRekeyReferences`) |
 | shields `weaponShieldPool` (80184A68, 4 / 16) | +0x04 car object | ended (timer 0, shield object hidden, `energy_shield` 0) |
-| ricochets `weaponRicochetPool` (80184860, 10 / 32) | shot +0x02 owner id | ended (life 0, object hidden) |
+| ricochets `weaponRicochetPool` (80184860, 10 / 64) | shot +0x02 owner id | ended (life 0, object hidden) |
 | bullets `bulletRecords` (80181498, 40) | +0x24 owner id | freed (`bulletFree`) |
 | effect sprites `fxSprites` (80185144, 150) | +0x2C pointer into the record (burning flame, while +0x01 follows) | stop following, loop ended |
 | flame emitters `weaponFlameEmitters` (80184774, 2 / 16) | +0x1C car object | ended (`portCarResetSpecials`) |
@@ -2694,3 +2694,36 @@ blocks (section 8) and section 14's reference blocks, which `port_variant_arrays
 knows vacant human records (`portCarActiveCount` does not count them, `portCarBindCount` binds the hand-overs' AI
 records, `portHumanCompact` moves a record's vacancy). Request 50 (c), what the drop-in define changes for a match
 that never calls it: section 14's opening paragraph and `HUMANS16_PLAN.md` 8.5.
+
+## Request 132 (2026-11-30): 64 ricochet bombs (4 per car)
+
+Asked from a player's question: how many ricochet bombs can be out at once? With 16 cars the pool was 32
+(`TM2_MAX_RICOCHETS` 2 N), shared by every car: `weaponRicochetSlotFind` takes the first free slot, whoever fires.
+A 16-car ricochet-only match can fill it.
+
+**Built:** `TM2_MAX_RICOCHETS` = 4 N (`players.h`, the `TM2_PORT_CARS` branch), 64 with 16 cars. Retail (10)
+and a variant without `TM2_PORT_CARS` are unchanged.
+- **The size follows the define everywhere:**
+  - `weaponRicochetPool` (`.port_bss`, 64 x 52 = 3,328 bytes) and its `port_relayout` row;
+  - the objects made at load (`weaponAssetBind`, asset 0x8A2, `TM2_POOL_LIVE(RICOCHETS)`: 64 with `OPT_POOLS`, 10
+    without);
+  - `weaponRicochetSlotFind`, `weaponRicochetUpdate`, `weaponsRoundReset` and `weaponObjectsDetach`;
+  - the port's own loops (drop-in, the ricochet template, the snapshot).
+  No literal 32 or 10 was left.
+- **The objects fit:**
+  - Each pool object is one `csAlloc` coordinate system, so 32 more are needed. `TM2_MAX_COORD_SYSTEMS` rises by
+    2 N to match: 18 N = 288, or 22 N = 352 with `TM2_PORT_BALANCE`, so the headroom the pool had stays as it was.
+    That is +9,472 bytes of `.port_bss`.
+  - The drop-in's headroom test (`DROPIN_CS_HEADROOM`), `TM2_PORT_UNLOAD_CS` (512) and the tsv group `coordsys`
+    all follow the define.
+- **No other list limits them:**
+  - The drawn-object list (`csListAdd`) is a linked list with no limit.
+  - Hidden objects are skipped when drawing. A visible bomb takes one matrix slot of the view
+    (`TM2_PORT_RENDER_SLOTS`, 400 in the port), so 64 bombs in view at once fit.
+- **The ammo:** with `TM2_PORT_BALANCE`, `portBalance2` bit 5 (`BALANCE.md` 29) stops a shot fired with every slot
+  taken from costing its bomb.
+- **State:** the pool and the coordinate systems are `.port_bss`, so they are in the snapshot, which grows by about
+  11 KB.
+
+**Checked:** check_custom's relayout and drop-in checks with the new sizes, check_car_groups and check_balance G34.
+Not tested in game.
