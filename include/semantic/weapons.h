@@ -43,7 +43,7 @@ struct TM2RicochetShot {
 };
 typedef char tm2_ricochet_shot_size[(sizeof(struct TM2RicochetShot) == 48) ? 1 : -1];
 
-#include "semantic/players.h"   /* TM2_MAX_RICOCHETS (10; 2 per car with TM2_PORT_CARS) */
+#include "semantic/players.h"   /* TM2_MAX_RICOCHETS (10; 4 per car with TM2_PORT_CARS) */
 struct TM2RicochetTable {
     struct TM2SceneObject *slots[TM2_MAX_RICOCHETS];   /* pooled objects (asset 0x8A2) */
     struct TM2RicochetShot shots[TM2_MAX_RICOCHETS];

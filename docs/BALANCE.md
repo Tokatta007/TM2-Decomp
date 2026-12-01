@@ -97,7 +97,7 @@ an option); bit 15 overlaps bit 6's 7a (with bit 15 set, 7a's refusals never tri
 effect). Machine guns: request 41 built no bit (12.7);
 round 3's bit 20 removes the coin flip (13.3). Request 45 split bit 8 into bits 8, 21, 22 (one per car, 14.1).
 
-The word is full. Since request 124 a second word, `portBalance2` (`TM2_BAL2_*`, `TM2_BAL2_ALL` = `0x1B`), holds
+The word is full. Since request 124 a second word, `portBalance2` (`TM2_BAL2_*`, `TM2_BAL2_ALL` = `0x3B`), holds
 the newer rules, latched with this one (section 26.1).
 
 ### 2.2 Storage (`.port_bss`, every variant; `config/US/port_variant_arrays.tsv`, after `portHumanRadarBlink`)
@@ -214,7 +214,8 @@ and the pools live (`portCarOptions` bit 3): 80 + 16. Otherwise retail's sizes: 
 at 23 in all (further ones refused with no cost).
 
 **Sizes** (`players.h`; raised only with `TM2_PORT_BALANCE` and `TM2_PORT_CARS`, `--port-limits 2` forces retail's):
-`TM2_MAX_DROPS` 6 N (96), `TM2_MAX_MINE_OBJECTS` 5 N (80), `TM2_MAX_COORD_SYSTEMS` 20 N (320, from 16 N). The
+`TM2_MAX_DROPS` 6 N (96), `TM2_MAX_MINE_OBJECTS` 5 N (80), `TM2_MAX_COORD_SYSTEMS` 20 N (320, from 16 N; 22 N = 352
+since request 132's ricochet objects, `CAR_GROUPS.md`). The
 allocators use the live sizes (`weaponDropSlotFind`: `TM2_DROPS_LIVE`; `weaponAssetBind`, `weaponMineObjectFind`:
 `TM2_MINE_OBJECTS_LIVE`), the loops the maximum (`weaponDropsUpdate`, `weaponRemoteBombFind`, `weaponDropsReset`,
 `weaponObjectsDetach`). Every hard-coded 25 / 23 / 24 of the ten functions that use the tables (`retail_relocs.tsv`)
@@ -1883,7 +1884,7 @@ rules as the first:
 | `portBalanceLive2` | `portBalanceLatch` (roundStart) | this round's copy, read by the gates; the port reads it, never writes it |
 
 Both are `.port_bss` in every variant, after `portCarTeam` (`config/US/port_variant_arrays.tsv`). Read their
-addresses from the link's `symbols.tsv`. `TM2_BAL2_ALL` (`0x1B` since request 131) is the word for Vanilla Plus
+addresses from the link's `symbols.tsv`. `TM2_BAL2_ALL` (`0x3B` since request 132) is the word for Vanilla Plus
 and online.
 
 | bit | mask | item | name | rule |
@@ -1893,6 +1894,7 @@ and online.
 | 2 | 0x0004 | 127 | `TM2_BAL2_MINE_AGE` | mode A: a mine is removed (silently) `portBalanceMineSeconds` after it was laid (27); not in `TM2_BAL2_ALL` |
 | 3 | 0x0008 | 127 | `TM2_BAL2_MINE_ORPHAN` | mode B, the default: a mine is removed `portBalanceMineSeconds` after its owner's car was destroyed (27) |
 | 4 | 0x0010 | 131 | `TM2_BAL2_AI_LAVA` | a computer car in lava loses HP as a human does, Minion included (28) |
+| 5 | 0x0020 | 132 | `TM2_BAL2_RICO_KEEP` | a ricochet bomb fired with every pool slot taken costs nothing (29) |
 
 ### 26.2 What happens in retail (CONFIRMED in the C; the same on the PS1)
 
@@ -2097,7 +2099,7 @@ away, so more computer cars sit in the lava unharmed. The rule itself is the dis
   changes. Request 38's hazards switch (`portArenaOff(TM2_ARENA_LAVA)`, `ARENA_SWITCHES.md` G2) is in the same test
   as before, so with the hazards off nobody loses HP, players and computer cars alike.
 - **Online:** latched with the rest of `portBalance2` at `roundStart`, so it is the same on every machine. No
-  `rand()`. It is in `TM2_BAL2_ALL` (now `0x1B`) for Vanilla Plus and online.
+  `rand()`. It is in `TM2_BAL2_ALL` (`0x1B` then, `0x3B` since request 132) for Vanilla Plus and online.
 
 **Checked:** `tools/check_balance.py` G33:
 - `carGroundEffects` calls `portBalanceAiBurns` once, `burns` is its result, and the burn test still reads the
@@ -2108,3 +2110,26 @@ away, so more computer cars sit in the lava unharmed. The rule itself is the dis
 Not tested in game. To test: Amazonia, hazards on, Vanilla Plus. A computer car in the lava far from its target loses
 HP (3 every second or so), Minion too. With the bit clear only those near their target lose HP. With the hazards
 off nobody does.
+
+## 29. Request 132 (2026-11-30): a ricochet bomb with no free slot (`portBalance2` bit 5)
+
+**Retail (CONFIRMED in the C):** `weaponFireSelected` (80103FB8) asks `weaponRicochetSlotFind` for a free pool slot
+(kind 6). With none (-1) it launches nothing, but it still reaches its common tail: the requests are cleared, and
+the slot's ammo and the total `held` go down by one. So the bomb is lost. A computer car's ammo is reset every tick,
+and so is a player's with Infinite weapons, so only a player with counted ammo loses anything. The pool is 10 in
+retail, and 64 with 16 cars since request 132 (`CAR_GROUPS.md`).
+
+**Built:** `portBalanceRicochetKeep(slot)` (bit 5, `TM2_BAL2_RICO_KEEP`), called right after the slot search. With the
+bit and no slot, the shot is refused at no cost: a player hears the denied sound, the requests are cleared, and the
+ammo and `held` stay. The cooldown that was set before the dispatch stays, as for kind 7's refusals. With a slot, or
+with the bit clear, it is retail's. No `rand()`, and it is latched with `portBalance2`. It is in `TM2_BAL2_ALL`
+(now `0x3B`).
+
+**Checked:** `tools/check_balance.py` G34:
+- `weaponFireSelected` calls the gate once, after `weaponRicochetSlotFind`, and the source returns before the launch
+  and the decrement.
+- A LinkMips run gives 1 only for a slot below 0 with the bit.
+
+Not tested in game. To test: with counted ammo, fire a ricochet while every slot is taken (easiest with the
+pools option, `TM2_PORT_CAR_OPT_POOLS`, clear: retail's 10 slots). The bomb count stays and the denied sound plays. With the bit clear, the count goes
+down.

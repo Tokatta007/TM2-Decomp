@@ -146,6 +146,16 @@ void *car; unsigned char human;   /* old-style: the caller passes an int, the bo
         break;
     case 6:
         slot = weaponRicochetSlotFind();
+#ifdef TM2_PORT_BALANCE
+        /* request 132 (BALANCE.md 29, portBalance2 bit 5): every pool slot taken: refused at no cost (the cooldown
+           stays, as for the refusals of kind 7); retail takes the ammo below with no bomb */
+        if (portBalanceRicochetKeep(slot)) {
+            if (human) TM2_HUMAN_DENIED(HUMAN(car)->player);
+            ctl->fire_ready = 0;
+            ctl->fire = 0;
+            return;
+        }
+#endif
         if (slot >= 0) {
             weaponRicochetPool.shots[slot].owner = lookup->id;
             if (vehicle == 0xf0)

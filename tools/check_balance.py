@@ -131,6 +131,10 @@ directory):
    - G33 computer cars burn in lava (portBalance2 bit 4): carGroundEffects calls portBalanceAiBurns once, and the
      source keeps the hazards switch and the 3 HP in the same test; run in LinkMips: with the bit clear retail's
      (0 for Minion 0xE0, else the +0x3A flag), with it 1 for every type and flag; TM2_BAL2_ALL has the bit.
+   Request 132 (BALANCE.md 29):
+   - G34 a ricochet with no free slot costs nothing (portBalance2 bit 5): weaponFireSelected calls
+     portBalanceRicochetKeep once, after weaponRicochetSlotFind, with its result; the source returns before the
+     ammo decrement on it; run in LinkMips: 1 only for slot < 0 with the bit; TM2_BAL2_ALL has the bit.
 3. Source: the helpers' block in port_variant_arrays.c has no rand( call (comments stripped); the ten functions that
    size the drop records and mine objects (and the port's PORT_DROPS) use TM2_MAX_DROPS / TM2_MAX_MINE_OBJECTS /
    the live macros, no literal 25 / 23 / 24 left.
@@ -202,6 +206,8 @@ CALLERS = {
     'portBalanceCarDown': {'portBalanceMineClock'},
     # request 131 (portBalance2 bit 4)
     'portBalanceAiBurns': {'carGroundEffects'},
+    # request 132 (portBalance2 bit 5)
+    'portBalanceRicochetKeep': {'weaponFireSelected'},
     # request 67 (bit 23)
     'portBalancePickupSlot': {'pickupRespawnTick'},
     'portBalancePickupShowable': {'portBalancePickupSlot'},
@@ -1050,6 +1056,25 @@ def check(out, defined=True):
     report('2. G33 computer cars burn in lava (portBalance2 bit 4): as a human with the bit, Minion too; retail\'s '
            'range flag without it (MIPS run)', bad)
 
+    # G34 (request 132)
+    bad = []
+    flow = flow_of('weaponFireSelected')
+    if not flow:
+        bad.append('no weaponFireSelected')
+    else:
+        bad += list(flow.problems)
+        g, f = gate_calls(flow, 'portBalanceRicochetKeep'), sites(flow, {'weaponRicochetSlotFind'})
+        if len(g) != 1 or len(f) != 1 or not f[0] < g[0]:
+            bad.append('weaponFireSelected: weaponRicochetSlotFind x%d, portBalanceRicochetKeep x%d (want one each, '
+                       'the gate after)' % (len(f), len(g)))
+    body = strip_comments(c_body(ROOT / 'src/semantic/weapon_select.c', 'weaponFireSelected'))
+    if not re.search(r'slot = weaponRicochetSlotFind\(\);\s*#ifdef TM2_PORT_BALANCE\s*if \(portBalanceRicochetKeep\(slot\)\) \{'
+                     r'[^}]*ctl->fire = 0;\s*return;\s*\}\s*#endif\s*if \(slot >= 0\)', body):
+        bad.append('weaponFireSelected: the ricochet gate is not between the slot search and the launch, returning')
+    bad += ricochet_keep_run(out, link, sizes)
+    report('2. G34 ricochet with no free slot (portBalance2 bit 5): refused at no cost with the bit, retail\'s '
+           'lost ammo without it (MIPS run)', bad)
+
     # 3. source
     bad = []
     pva = (ROOT / 'src/semantic/port_variant_arrays.c').read_text(encoding='utf-8')
@@ -1622,6 +1647,32 @@ def mine_clock_run(out, link, sizes):
     return bad
 
 
+def ricochet_keep_run(out, link, sizes):
+    """G34, request 132: portBalanceRicochetKeep(slot) in check_custom's LinkMips."""
+    need = ('portBalanceRicochetKeep', 'portBalanceLive2', 'portBalanceLive')
+    miss = [n for n in need if n not in sizes and n not in link.symbols]
+    if miss:
+        return ['not in the link: ' + ', '.join(miss)]
+    from check_rollback import Image
+    from check_custom import LinkMips
+    img = Image(out)
+    hdr = (ROOT / 'include/semantic/port_balance.h').read_text(encoding='utf-8')
+    bit = int(re.search(r'#define TM2_BAL2_RICO_KEEP\s+(0x[0-9A-Fa-f]+)', hdr).group(1), 16)
+    every = int(re.search(r'#define TM2_BAL2_ALL\s+(0x[0-9A-Fa-f]+)', hdr).group(1), 16)
+    bad = [] if every & bit else ['TM2_BAL2_ALL lacks TM2_BAL2_RICO_KEEP']
+    sym = lambda n: link.symbols[n]['address']
+    for slot in (-1, 0, 1, 9, 31, 63):
+        for live2 in (bit, 0, 0xFFFFFFFF & ~bit, 0xFFFFFFFF):
+            lm = LinkMips(img, {})
+            lm.m.wr(sym('portBalanceLive2'), 4, live2)
+            lm.m.wr(sym('portBalanceLive'), 4, 0xFFFFFFFF)
+            got = lm.run('portBalanceRicochetKeep', (slot & 0xFFFFFFFF,))
+            want = 1 if slot < 0 and live2 & bit else 0
+            if got != want:
+                bad.append('portBalanceRicochetKeep(%d), word 2 %X = %d (want %d)' % (slot, live2, got, want))
+    return bad
+
+
 def ai_burns_run(out, link, sizes):
     """G33, request 131: portBalanceAiBurns(type, flag) in check_custom's LinkMips."""
     need = ('portBalanceAiBurns', 'portBalanceLive2', 'portBalanceLive')
@@ -1715,7 +1766,9 @@ def pickup_pass_run(out, link, sizes):
     report = json.loads((out / 'report.json').read_text(encoding='utf-8'))
     cars = [d.split('=', 1) for d in (report.get('port_variant') or {}).get('port_defines') or []]
     cars = [int(d[1]) for d in cars if d[0] == 'TM2_PORT_CARS' and len(d) == 2]
-    n_shots = 2 * cars[0] if cars else 10
+    per = re.search(r'#define TM2_MAX_RICOCHETS \((\d+) \* TM2_PORT_CARS\)',
+                    (ROOT / 'include/semantic/players.h').read_text(encoding='utf-8'))
+    n_shots = int(per.group(1)) * cars[0] if cars else 10     # players.h: 4 N since request 132
     pool = sym('weaponRicochetPool')
     shot = pool + 4 * n_shots
     obj, actors = 0x80A40000, 0x80A50000

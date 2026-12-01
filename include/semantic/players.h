@@ -104,13 +104,14 @@
  *   TM2_TEX_SLOT_STRIDE     32       texture slots per load group (retail 20; an image index is 0..31)
  *   TM2_MAX_RADAR_BLIPS     N - 1    every other active car on every radar
  *   TM2_MAX_PROJECTILES     3 N      48 for 16 cars (each takes two coordinate systems)
- *   TM2_MAX_COORD_SYSTEMS   16 N     256 for 16 cars (20 N = 320 with TM2_PORT_BALANCE: the 5 N mine objects)
+ *   TM2_MAX_COORD_SYSTEMS   18 N     288 for 16 cars (22 N = 352 with TM2_PORT_BALANCE: the 5 N mine objects);
+ *                                    request 132: + 2 N for the ricochet objects (4 N, was 2 N)
  *   TM2_MAX_SOUND_INSTANCES 4 N      64 for 16 cars (the SPU still has 24 voices: the driver keeps the
  *                                    24 of highest priority, as retail)
  *   TM2_MAX_SOUND_REQUESTS  4 N      64 for 16 cars: the sound request pool (sndObjPool; a request per playing
  *                                    sound: 16 engines alone took 16 of retail's 35; request 33 step 4)
  *   the weapon and render pools (request 32 Q9, "about one per car"): TM2_MAX_ARCS N, TM2_MAX_SHIELDS N,
- *   TM2_MAX_REMOTE_BOMBS N, TM2_MAX_RICOCHETS 2 N, TM2_MAX_FLAME_EMITTERS N, TM2_MAX_SLAM_RECORDS N + 1
+ *   TM2_MAX_REMOTE_BOMBS N, TM2_MAX_RICOCHETS 4 N (request 132; 2 N before), TM2_MAX_FLAME_EMITTERS N, TM2_MAX_SLAM_RECORDS N + 1
  *   (the claw allocator hands out one more than its wrap point), TM2_MAX_WORLD_MODELS loaded + 8,
  *   TM2_MAX_CLUT_ANIM_DEFS 40, TM2_MAX_CLUT_ANIMS 20, TM2_MAX_FX_SPRITES 25 N (400 for 16 cars; request 102 item 3:
  *   15 opponents filled retail's 150, so an explosion was skipped); with TM2_PORT_BALANCE (request 40, docs/BALANCE.md 3.3)
@@ -145,9 +146,10 @@
 #endif
 #ifndef TM2_MAX_COORD_SYSTEMS
 #ifdef TM2_PORT_BALANCE
-#define TM2_MAX_COORD_SYSTEMS (20 * TM2_PORT_CARS)   /* request 40 (BALANCE.md 3.3): + 4 N for the 5 N mine objects */
+#define TM2_MAX_COORD_SYSTEMS (22 * TM2_PORT_CARS)   /* request 40 (BALANCE.md 3.3): + 4 N for the 5 N mine objects;
+                                                       request 132: + 2 N for the 2 N more ricochet objects */
 #else
-#define TM2_MAX_COORD_SYSTEMS (16 * TM2_PORT_CARS)
+#define TM2_MAX_COORD_SYSTEMS (18 * TM2_PORT_CARS)   /* request 132: + 2 N for the 2 N more ricochet objects */
 #endif
 #endif
 #ifndef TM2_MAX_SOUND_INSTANCES
@@ -166,7 +168,7 @@
 #define TM2_MAX_REMOTE_BOMBS TM2_PORT_CARS
 #endif
 #ifndef TM2_MAX_RICOCHETS
-#define TM2_MAX_RICOCHETS (2 * TM2_PORT_CARS)
+#define TM2_MAX_RICOCHETS (4 * TM2_PORT_CARS)   /* request 132 (CAR_GROUPS.md): 64 for 16 cars */
 #endif
 #ifndef TM2_MAX_FLAME_EMITTERS
 #define TM2_MAX_FLAME_EMITTERS TM2_PORT_CARS

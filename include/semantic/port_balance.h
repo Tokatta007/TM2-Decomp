@@ -169,7 +169,10 @@
                                          does, whatever its target's distance (retail: only within range_far of its
                                          target, the AI's +0x3A), Minion (type 0xE0) included (retail: never). The
                                          hazards switch (request 38, TM2_ARENA_LAVA) still stops it for everyone */
-#define TM2_BAL2_ALL          0x001B  /* Vanilla Plus and online (bits 0, 1, 3, 4: mode B; mode A is bit 2 in place of 3) */
+#define TM2_BAL2_RICO_KEEP    0x0020  /* bit 5, request 132 (BALANCE.md 29): a ricochet bomb fired with every pool slot
+                                         taken costs nothing (retail: the ammo goes, no bomb); the shot is refused
+                                         with the denied sound for a player, the cooldown kept */
+#define TM2_BAL2_ALL          0x003B  /* Vanilla Plus and online (bits 0, 1, 3, 4, 5: mode B; mode A is bit 2 in place of 3) */
 #define TM2_BAL2_PICKUP_LAST  480     /* bits 0, 1: the last pickup id (441..480: the +40 "keep" pickups) */
 #define TM2_BAL2_MINE_SECONDS 15      /* bits 2, 3: the seconds when portBalanceMineSeconds is 0 */
 #define TM2_BAL2_MINE_MAX_SECONDS 3600 /* bits 2, 3: portBalanceMineSeconds above this counts as this */
@@ -294,6 +297,9 @@ extern int  portBalanceCarDown(int id);             /* request 127: 1 = the car 
 extern int  portBalanceAiBurns(int type, int in_range); /* request 131: carGroundEffects' "an AI car burns" for
                                                         car type `type` and its +0x3A range flag: 1 with portBalance2
                                                         bit 4, else retail's (0 for 0xE0, else the flag) */
+extern int  portBalanceRicochetKeep(int slot);      /* request 132: weaponFireSelected's ricochet with no free slot
+                                                        (slot < 0): 1 = refuse at no cost (portBalance2 bit 5), else
+                                                        0 (retail: the ammo goes) */
 extern int  portBalanceSwoopHit(int *res);          /* request 125: hdpQueryPoint's result for Dark Tooth's swoop:
                                                         its hit word (retail), 0 for a pickup's box with portBalance2
                                                         bit 1 */
