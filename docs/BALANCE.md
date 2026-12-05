@@ -64,7 +64,7 @@ lets the ricochet pass through its owner's car).
 |---|---|---|---|---|
 | 0 | 0x0001 | 1 | `TM2_BAL_MISSILES` | fire missile 7 -> 10, homing missile 10 -> 7 |
 | 1 | 0x0002 | 2 | `TM2_BAL_SHIELD` | a shield cast while shielded (or with the shield pool full) is refused: denied sound, no cost |
-| 2 | 0x0004 | 3 | `TM2_BAL_MINES` | mines permanent, 5 per driver (a 6th removes that driver's oldest), own range of drop records, refused with no cost when one cannot be placed |
+| 2 | 0x0004 | 3 | `TM2_BAL_MINES` | mines permanent, 3 per driver (a 4th removes that driver's oldest; 5 until request 133, 30), own range of drop records, refused with no cost when one cannot be placed |
 | 3 | 0x0008 | 4 | `TM2_BAL_HAMMERHEAD` | ram damage dealt x1.2; crush 15 at the mount + 5 once on top (20); recharge 1200 -> **700** (request 41 item 1; 40 built 900) |
 | 4 | 0x0010 | 5 | `TM2_BAL_AXEL` | never mounts (no crush); ram damage dealt x1.1 |
 | 5 | 0x0020 | 6 | `TM2_BAL_MINION` | never mounts (no crush); ram damage dealt x1.1; recharge 360 -> 600 |
@@ -72,7 +72,7 @@ lets the ricochet pass through its owner's car).
 | 7 | 0x0080 | 8a-8b, 121-3 | `TM2_BAL_GRASSHOPPER` | leap damage 15 -> 20 (18 until request 121: the PC version's 20, section 25); no ram damage taken while leaping (8c, the touch, is bit 25 since request 88) |
 | 8 | 0x0100 | 9 | `TM2_BAL_RECHARGE` (= `TM2_BAL_OUTLAW2_RECHARGE`) | Outlaw 2's recharge 1100 -> 900 (request 45: Outlaw 2 only; Mr. Grimm's is bit 21, Thumper's bit 22) |
 | 9 | 0x0200 | 121-4 | `TM2_BAL_GUN_RANGE` | every machine-gun bullet flies 25 % further: its life 12 -> 15 frames (a player's), 15 -> 19 (a computer car's), every car (section 25). Until request 121 bit 9 was item 10's, **reserved, no effect** (Sweet Tooth's spiral is retail, 3.11) |
-| 10 | 0x0400 | 11 | `TM2_BAL_SHADOW` | the raised-surface splash fix: Shadow's detonation min(retail, 25) + 3 (28 max), a remote bomb's min(retail, 25) |
+| 10 | 0x0400 | 11 | `TM2_BAL_SHADOW` | the raised-surface splash fix: Shadow's detonation and a remote bomb's min(retail, 25) (Shadow's + 3, 28 max, until request 133, 30) |
 | 11 | 0x0800 | 39 Q1 | `TM2_BAL_HH_BORROW` | a Hammerhead borrowing another special does not mount (needs `TM2_PORT_SPECIAL_AS`; ignored without it) |
 | 12 | 0x1000 | 7d | `TM2_BAL_TWISTER_THROW` | option c: her catching as retail (up to 7 catches, 28); when the tornado ends, every car caught at the end is thrown out (retail's intended throw): humans by their caught flag `state.f16`, computer cars by her catch box (request 41 item 5, 12.9) |
 | 13 | 0x2000 | 8d | `TM2_BAL_LEAP_LANDING` | Grasshopper's clean landing: set down on the ground, the hop after the hit about half as long (first cut, kept as is: **awaits the port's runtime look**) |
@@ -146,7 +146,7 @@ None calls `rand()`. Each returns the retail value (or does nothing) when its bi
 | `portBalanceFlameLocked(car, human)` | `weaponFireSelected` (his special) | bit 14 (request 121): 1 = refuse, no cost: a Thumper with a flame of his own burning |
 | `portBalanceLeapTouch()` | `weaponHomingLeapUpdate` | bit 25 (bit 7 until request 88): 1 when her contact is a car-to-car record with the leap's target |
 | `portBalanceLeapLand()` | `weaponHomingLeapUpdate` | bit 13: at the hit, set down + the hop cut (3.8) |
-| `portBalanceSplash(d, big)` | `areaDamage` | bit 10: `min(d, 25) + 3` for Shadow (`big == 0`), `min(d, 25)` for a remote bomb (`big == 1`) |
+| `portBalanceSplash(d, big)` | `areaDamage` | bit 10: `min(d, 25)` for Shadow (`big == 0`) and a remote bomb (`big == 1`); Shadow's `+ 3` until request 133 |
 | `portBalanceTornadoThrow()` | `weaponTornadoUpdate` (its end block) | bit 12: throws out every car caught at the end: humans with `state.f16`, the AI in her catch box (3.7, 12.9) |
 | `portBalanceLocked(car, human)` | `weaponFireSelected` (and `portBalanceEnergyLocked`) | bit 15: 1 = refuse, no cost (a Twister whose tornado runs) |
 | `portBalanceEnergyLocked(car, human, kind)` | `weaponFireEnergyAttack` | bit 15: as `portBalanceLocked`, but 0 for the shield (`kind` 103, `TM2_BAL_LOCK_FREE_KIND`): request 46 item 3 (15) |
@@ -189,6 +189,8 @@ and `portBalanceLeapHold` (bit 14).
 - **`rand()`:** none.
 
 ### 3.3 Mines: permanent, 5 per driver (bit 2, item 3)
+
+Since request 133 it is 3 per driver (30); the text below is request 40's, at 5.
 
 Since request 127 the second word's bits 2 and 3 can remove them after a time (27).
 
@@ -486,7 +488,8 @@ grace above) can come back as bit 9 with these numbers; the bit and its place in
 - **Built:** `portBalanceSplash(d, big)` caps a car's amount at 25 (the off-surface maximum), so the surface case
   can no longer exceed the flat ground's:
   - **Shadow** (`big == 0`, the user's "cap so the max is 25, then +3"): `min(d, 25) + 3`: **28 flat on a surface
-    polygon**, `28 - d/4` off it (28 max; retail 50 - d/4 / 25 - d/4).
+    polygon**, `28 - d/4` off it (28 max; retail 50 - d/4 / 25 - d/4). **Since request 133 (30) the + 3 is gone:
+    Shadow's is `min(d, 25)` as the remote bomb's.**
   - **Remote bomb** (`big == 1`, the user, 2026-10-15): the same cap and **no +3** (the +3 was Shadow's
     compensation for losing the bonus; the bomb's damage was not asked to change): `min(d, 25)`: **25 flat on a
     surface** (anywhere within its radius 100, where retail gave 50 - d/4, 26..50), `25 - d/4` off it (as retail).
@@ -692,7 +695,8 @@ hybrid `9219f7ba6531477280c4c907c20db0c45f83d433bf9f9d63b076054e829bb10a`, sourc
    mines, remote bombs, a shield recast, spiral shots, a Shadow detonation on a ramp, rams and crushes).
 2. **Bit 0:** fire missile hit 10, homing 7 (log `weaponApplyHit` amounts).
 3. **Bit 1:** recast while shielded: denied, energy unchanged; recast after it ends: works.
-4. **Bit 2:** a driver's 6th mine removes his oldest; mines never expire; 16 x 5 = 80 visible; remote bombs still
+4. **Bit 2:** a driver's 4th mine removes his oldest (6th until request 133); mines never expire; 16 x 3 = 48 visible
+   (80 before); remote bombs still
    placeable with 80 mines down; the refusal keeps the energy (retail-size build: the 24th mine); owner immune 40
    frames; round restart clears, a drop-in join does not; `csPoolCount` peak below 320.
 5. **Bits 3-5:** Hammerhead ram x1.2; a crush he slides off gives 15, on top 20, the ride drain as retail; Axel and
@@ -710,7 +714,8 @@ hybrid `9219f7ba6531477280c4c907c20db0c45f83d433bf9f9d63b076054e829bb10a`, sourc
 10. **Bit 9 (reserved):** the spiral is retail with every bit set. Log each spiral's `life` and `hit` / `obj->kind`
     at its death (3.11): how many die at frames 4-10 on rising ground (the first trough) and how many at frames 0-1
     (the muzzle's 128-unit box: a car, a breakable, a wall), to decide whether a launch fix is worth a bit.
-11. **Bit 10:** Shadow's detonation on a ramp 28, off it 28 - d/4; a remote bomb on a ramp 25, off it 25 - d/4.
+11. **Bit 10:** Shadow's detonation on a ramp 25, off it 25 - d/4 (28 and 28 - d/4 before request 133); a remote bomb
+    on a ramp 25, off it 25 - d/4.
 12. **Online:** the same word on two machines -> the same hashes; a different word refused by the ruleset hash.
 13. **Bit 14 (reserved since round 3):** the leap with every bit set is request 40's (bits 7, 13): a point-blank
     leap hits at once, as before request 41.
@@ -2133,3 +2138,25 @@ with the bit clear, it is retail's. No `rand()`, and it is latched with `portBal
 Not tested in game. To test: with counted ammo, fire a ricochet while every slot is taken (easiest with the
 pools option, `TM2_PORT_CAR_OPT_POOLS`, clear: retail's 10 slots). The bomb count stays and the denied sound plays. With the bit clear, the count goes
 down.
+
+## 30. Request 133 (2026-12-05): 3 mines per driver, Shadow back to 25
+
+After a tournament the user asked for two of the Vanilla Plus numbers to change. Both are constants in
+`port_balance.h`, so only the decomp can change them. Their bits and functions are unchanged.
+
+- **Mines (bit 2, `TM2_BAL_MINES_PER_DRIVER` 5 -> 3):** a driver's 4th mine removes that driver's oldest, by the same
+  rule as before (`portBalanceMineSlot`, `portBalanceMineRefused`, 3.3); only the count changed. The tables stay at
+  their request 40 sizes (`TM2_MAX_DROPS` 6 N, `TM2_MAX_MINE_OBJECTS` 5 N), so there is more spare room. At most
+  16 x 3 = 48 mines are down at once (80 before). The mines' clocks (27) are unchanged.
+- **Shadow (bit 10, `portBalanceSplash`):** the + 3 for Shadow's detonation is removed (`TM2_BAL_SPLASH_BONUS` is
+  gone). Both Shadow's detonation and a remote bomb are `min(retail, 25)`: 25 on a raised surface, 25 - d/4 off it,
+  as on flat ground in retail. The slope fix stays. The spin roll (`>= 8`) at the edge of Shadow's radius now does
+  not run, as in retail off a surface (25 - 18 = 7).
+- **Online:** the same build gives the same numbers on every machine. Nothing new to hash.
+
+**Checked:** `tools/check_balance.py`:
+- G13 gained a LinkMips run of `portBalanceSplash`: `min(d, 25)` for both kinds with bit 10, `d` without it.
+- G4 and G5 cover the mines' gates as before, and the count is the constant.
+
+Not tested in game. To test: Vanilla Plus, one driver lays 4 mines and the first disappears. Shadow's special does
+25 to a car next to it on flat ground and on a ramp.
