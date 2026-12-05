@@ -10348,7 +10348,7 @@ int PORT_TEXT portBalanceShieldRefused(int shielded)
 }
 
 /* weaponFireEnergyAttack 101: 1 when the mine is refused at no cost: bit 6, the car is a Twister whose tornado
- * runs; bit 2, it cannot be placed (fewer than 5 mines of this driver, and no free mine record or object). */
+ * runs; bit 2, it cannot be placed (fewer than TM2_BAL_MINES_PER_DRIVER (3) mines of this driver, and no free mine record or object). */
 int PORT_TEXT portBalanceMineRefused(void *car, int human)
 {
     int id, oldest;
@@ -10369,7 +10369,7 @@ int PORT_TEXT portBalanceBombRefused(void *car, int human)
     return BAL(TM2_BAL_TWISTER) && balTornadoRuns(car, human);
 }
 
-/* weaponDropWrite 101: the record for a mine of car `id`. Bit 2: at 5 live mines the driver's oldest is removed
+/* weaponDropWrite 101: the record for a mine of car `id`. Bit 2: at TM2_BAL_MINES_PER_DRIVER (3) live mines the driver's oldest is removed
  * (silently, as the drop-in removes a leaving car's: record and object freed), then the first free record of the
  * mine range, only when a mine object is free too (so no record is opened without one: RETAIL_BUGS.md 22); its
  * placement order is noted. Else retail's weaponDropSlotFind. */
@@ -10708,16 +10708,17 @@ void PORT_TEXT portBalanceLeapPush(void)
     carKnockBack(car, h, n, p);
 }
 
-/* areaDamage (bit 10): a car's splash damage; the raised-surface case's +25 is capped. Shadow's detonation (big 0):
- * min(retail, 25) + 3, so 28 on a surface and 28 - d/4 off it (retail 50 - d/4 / 25 - d/4). A remote bomb (big 1,
- * both of its callers): min(retail, 25), so 25 on a surface and 25 - d/4 off it (retail 50 - d/4 / 25 - d/4). */
+/* areaDamage (bit 10): a car's splash damage; the raised-surface case's +25 is capped. Shadow's detonation (big 0)
+ * and a remote bomb (big 1, both of its callers) alike: min(retail, 25), so 25 on a surface and 25 - d/4 off it
+ * (retail 50 - d/4 / 25 - d/4). Until request 133 Shadow's had + 3 (28); `big` is kept for the callers. */
 int PORT_TEXT portBalanceSplash(int damage, int big)
 {
+    (void)big;
     if (!BAL(TM2_BAL_SHADOW))
         return damage;
     if (damage > TM2_BAL_SPLASH_CAP)
         damage = TM2_BAL_SPLASH_CAP;
-    return big ? damage : damage + TM2_BAL_SPLASH_BONUS;
+    return damage;
 }
 
 /* weaponTornadoUpdate (bit 12, BALANCE.md 3.7 option c), called once by the tornado's end block (after its effects,

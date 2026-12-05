@@ -66,7 +66,9 @@ directory):
      portBalanceSpiralGround are gone, and no portBalanceSpiral* function is linked), weaponProjectileSteer and
      hdpQueryPoint called once each; with the define alone weaponProjectileUpdate is not changed at all (check 4).
    - G13 areaDamage (bit 10): as many portBalanceSplash calls as carApplyDamage calls (the compiler merges each loop's
-     surface / off-surface pair: 2), and every carApplyDamage in the source (4) takes SPLASH(...).
+     surface / off-surface pair: 2), and every carApplyDamage in the source (4) takes SPLASH(...); request 133: run
+     in LinkMips, portBalanceSplash gives min(damage, 25) for Shadow's detonation and a remote bomb alike with bit
+     10 (no + 3 any more), the damage unchanged without it.
    - G14 weaponTornadoUpdate (or its body weaponTornadoUpdateOne with TM2_PORT_CAR_SPECIALS; bit 12):
      portBalanceTornadoThrow called once, reachable only through the end block (every path to it passes the
      block's fxSmokeB24 call); retail's two carSpinOutById calls (the dead freeze_timer == 1 tests) still there.
@@ -714,7 +716,9 @@ def check(out, defined=True):
         if name == 'carApplyDamage' and not good:
             bad.append('portBalanceSplash at %08X does not feed carApplyDamage $a1' % x)
     bad += ['source: carApplyDamage(%s) without SPLASH' % m for m in raw]
-    report('2. G13 Shadow (bit 10): every areaDamage carApplyDamage through portBalanceSplash', bad)
+    bad += splash_run(out, link, sizes)
+    report('2. G13 Shadow (bit 10): every areaDamage carApplyDamage through portBalanceSplash; 25 at most for both '
+           '(request 133; MIPS run)', bad)
 
     # G14
     flow = flow_of(bodies[TORNADO])
@@ -1644,6 +1648,34 @@ def mine_clock_run(out, link, sizes):
         got = run(live2, 600, down, twice)
         if got != want:
             bad.append('%s: removed %s (want %s)' % (label, got, want))
+    return bad
+
+
+def splash_run(out, link, sizes):
+    """G13, request 133: portBalanceSplash(damage, big) in check_custom's LinkMips: min(damage, 25) for Shadow's
+    detonation (big 0) and a remote bomb (big 1) with bit 10, the damage itself without it."""
+    need = ('portBalanceSplash', 'portBalanceLive')
+    miss = [n for n in need if n not in sizes and n not in link.symbols]
+    if miss:
+        return ['not in the link: ' + ', '.join(miss)]
+    from check_rollback import Image
+    from check_custom import LinkMips
+    img = Image(out)
+    hdr = (ROOT / 'include/semantic/port_balance.h').read_text(encoding='utf-8')
+    bit = int(re.search(r'#define TM2_BAL_SHADOW\s+(0x[0-9A-Fa-f]+)', hdr).group(1), 16)
+    cap = int(re.search(r'#define TM2_BAL_SPLASH_CAP\s+(\d+)', hdr).group(1))
+    bad = [] if cap == 25 else ['TM2_BAL_SPLASH_CAP %d (want 25)' % cap]
+    sym = lambda n: link.symbols[n]['address']
+    s32 = lambda v: v - (1 << 32) if v & 0x80000000 else v
+    for damage in (0, 1, 12, 24, 25, 26, 37, 50):
+        for big in (0, 1):
+            for live in (bit, 0, 0xFFFFFFFF & ~bit, 0xFFFFFFFF):
+                lm = LinkMips(img, {})
+                lm.m.wr(sym('portBalanceLive'), 4, live)
+                got = s32(lm.run('portBalanceSplash', (damage, big)))
+                want = min(damage, 25) if live & bit else damage
+                if got != want:
+                    bad.append('portBalanceSplash(%d, big %d), word %X = %d (want %d)' % (damage, big, live, got, want))
     return bad
 
 

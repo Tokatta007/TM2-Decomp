@@ -9,7 +9,7 @@
  *   portBalanceLive   the switches of this round, written by the C: copied at roundStart (portBalanceLatch),
  *                     read by every gate. The port reads it, never writes it
  *   portBalanceDropSeq[TM2_MAX_DROPS], portBalanceDropSeqNext   the placement order of each drop record (bit 2:
- *                     "a 6th mine removes that driver's oldest"); written by the C
+ *                     "a 4th mine (6th until request 133) removes that driver's oldest"); written by the C
  *   portBalanceRideTop[TM2_MAX_CAR_SLOTS]   per crusher slot: the one-time +5 "on top" is still owed (bit 3);
  *                     written by the C
  *   portBalanceCars[TM2_MAX_CAR_SLOTS]   per car slot (request 41, struct TM2PortBalanceCar): the freeze chain
@@ -41,7 +41,8 @@
 #define TM2_BAL_MISSILES      0x0001  /* bit 0, item 1: fire missile 10, homing missile 7 */
 #define TM2_BAL_SHIELD        0x0002  /* bit 1, item 2: a shield cast while shielded (or the pool is full) is refused,
                                          costs nothing */
-#define TM2_BAL_MINES         0x0004  /* bit 2, item 3: mines permanent, 5 per driver (the 6th removes the oldest),
+#define TM2_BAL_MINES         0x0004  /* bit 2, item 3: mines permanent, 3 per driver (the 4th removes the oldest;
+                                         5 until request 133),
                                          own range of drop records, refund when one cannot be placed */
 #define TM2_BAL_HAMMERHEAD    0x0008  /* bit 3, item 4: ram damage dealt x1.2; crush 15 + 5 once on top; recharge 700
                                          (request 41 item 1; request 40 built 900) */
@@ -59,8 +60,8 @@
                                          TM2_BAL_GUN_RANGE_PCT % as far (its life: a player's 12 frames -> 15, a
                                          computer car's 15 -> 19), every car. Until request 121 bit 9 was item 10's,
                                          reserved with no effect (Sweet Tooth's spiral is retail: BALANCE.md 3.11) */
-#define TM2_BAL_SHADOW        0x0400  /* bit 10, item 11: the raised-surface splash fix: Shadow's detonation
-                                         min(retail, 25) + 3, a remote bomb's min(retail, 25) */
+#define TM2_BAL_SHADOW        0x0400  /* bit 10, item 11: the raised-surface splash fix: Shadow's detonation and
+                                         a remote bomb's min(retail, 25) (request 133: Shadow's + 3 removed) */
 #define TM2_BAL_HH_BORROW     0x0800  /* bit 11, request 39 bit 1: a Hammerhead borrowing another special does not
                                          mount (needs TM2_PORT_SPECIAL_AS; ignored without it) */
 #define TM2_BAL_TWISTER_THROW 0x1000  /* bit 12, item 7d (option c): the catching as retail; when her tornado ends,
@@ -195,11 +196,11 @@
 #define TM2_BAL_RIDE_TOP        5     /* Hammerhead: once, the first frame on top (15 + 5 = 20) */
 #define TM2_BAL_HH_BRAKE        2     /* bit 24: Hammerhead's brakes (retail 1) */
 #define TM2_BAL_HH_SLIDE        60    /* bit 24: and his slide speed (retail 25) */
-#define TM2_BAL_MINES_PER_DRIVER 5
+#define TM2_BAL_MINES_PER_DRIVER 3     /* bit 2 (request 133; 5 until it) */
 #define TM2_BAL_LEAP_DAMAGE     20    /* retail 15; the PC version's 20 (request 121 item 3; 18 until it) */
 #define TM2_BAL_GUN_RANGE_PCT   125   /* bit 9: a bullet's life x 1.25, rounded (12 -> 15, 15 -> 19) */
-#define TM2_BAL_SPLASH_CAP      25    /* bit 10: a car's splash damage capped here (Shadow and remote bombs), then */
-#define TM2_BAL_SPLASH_BONUS    3     /* + 3 for Shadow's detonation only (28 max) */
+#define TM2_BAL_SPLASH_CAP      25    /* bit 10: a car's splash damage capped here (Shadow and remote bombs; Shadow's
+                                         + 3 bonus, 28 max, removed by request 133) */
 #define TM2_BAL_TORNADO_BOX     35    /* bit 12: the catch box, retail's DISTANCE(her, car) < 35 (280 units) */
 #define TM2_BAL_HH_RECHARGE     700   /* bit 3: Hammerhead's recharge (retail 1200; request 40 built 900) */
 #define TM2_BAL_TASER_RANGE     80    /* bit 16: weaponTaserTarget's DISTANCE < 80 (640 units), nearest */
