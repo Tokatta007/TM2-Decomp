@@ -1876,7 +1876,7 @@ leap are as they were. Not tested in game. To test: (1) bit 9: a player's bullet
 the second is denied (sound), the special count stays, the target takes one flame's damage; a press after the first
 flame ends fires; a computer Thumper at close range fires one flame at a time; (3) bit 7: a leap hit takes 20.
 
-## 26. Request 124 (2026-11-25, Zen): the ricochet bomb trapped by a pickup next to a wall (`portBalance2` bit 0)
+## 26. Request 124 (2026-11-25, a player's report): the ricochet bomb trapped by a pickup next to a wall (`portBalance2` bit 0)
 
 ### 26.1 The second word
 
@@ -1964,10 +1964,10 @@ not a shot's check, so this bit leaves it as retail. Request 125 passes pickups 
   every other bit of both words set or clear);
 - a LinkMips run of `weaponRicochetUpdate` itself on a made-up line, `hdpCollideObject` and the movement stubbed: a
   wall at x >= 1000 and a box at 960..999 beside it, the bomb from 800 at 100 a tick. With the bit clear and a pickup
-  box (404) the bomb is trapped at the wall for 30 ticks (Zen's), with the bit it bounces once and rolls away. A 459
+  box (404) the bomb is trapped at the wall for 30 ticks (as in the report), with the bit it bounces once and rolls away. A 459
   box does the same. A box that is not a pickup traps it with the bit too (a corner).
 
-Not tested in game. To test: Hong Kong, a ricochet bomb rolled through the Power pickup by the wall in Zen's video.
+Not tested in game. To test: Hong Kong, a ricochet bomb rolled through the Power pickup by the wall in the player's video.
 With the bit it bounces off the wall once and comes back through the pickup. On Los Angeles or Moscow, missiles and
 bullets fly through a bonus spot.
 
@@ -2019,7 +2019,7 @@ port define can show. It is in the list now.
 Not tested in game. To test: the Dark Tooth fight on a map with a pickup between him and the car (or a player's
 Dark Tooth swooping at a car across a pickup). With the bit the head goes through the pickup and reaches the car.
 
-## 27. Request 127 (2026-11-25, Ryupichu, Tegu, SuperflyKev): mines don't stay forever (`portBalance2` bits 2, 3)
+## 27. Request 127 (2026-11-25, players' reports): mines don't stay forever (`portBalance2` bits 2, 3)
 
 ### 27.1 Why they stay
 
