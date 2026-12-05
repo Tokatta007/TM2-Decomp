@@ -137,6 +137,11 @@ directory):
    - G34 a ricochet with no free slot costs nothing (portBalance2 bit 5): weaponFireSelected calls
      portBalanceRicochetKeep once, after weaponRicochetSlotFind, with its result; the source returns before the
      ammo decrement on it; run in LinkMips: 1 only for slot < 0 with the bit; TM2_BAL2_ALL has the bit.
+   Request 135 (BALANCE.md 31):
+   - G35 Roadkill's boomerang 12 out, 40 back (bit 28): weaponFireSpecial's case 0x90 throws with
+     portBalanceBoomerangOut(10); both turns (weaponProjectileUpdate's with no target, weaponProjectileSteer's with
+     one) set the damage from portBalanceBoomerangBack, retail's 10 and `<<= 2` in the #else; run in LinkMips: with bit 28 12 and
+     40 for any damage, without it the argument and 4 x it; TM2_BAL_ALL has bit 28.
 3. Source: the helpers' block in port_variant_arrays.c has no rand( call (comments stripped); the ten functions that
    size the drop records and mine objects (and the port's PORT_DROPS) use TM2_MAX_DROPS / TM2_MAX_MINE_OBJECTS /
    the live macros, no literal 25 / 23 / 24 left.
@@ -222,6 +227,9 @@ CALLERS = {
     'portBalanceJamRound': {'aiShouldChaseDirect'},
     # request 95 (bit 28)
     'portBalanceBoomerangCatch': {'weaponProjectileSteer', 'weaponProjectileUpdate'},
+    # request 135 (bit 28)
+    'portBalanceBoomerangOut': {'weaponFireSpecial'},
+    'portBalanceBoomerangBack': {'weaponProjectileUpdate', 'weaponProjectileSteer'},
     # request 101 (bit 29)
     'portBalanceRouteNearest': {'carNearestRoutePoint'},
     'portBalanceRouteNext': {'aiFollowRouteTarget'},
@@ -265,6 +273,8 @@ EXPECTED = {
     'aiDarkToothBossUpdate',
     # request 131
     'carGroundEffects',
+    # request 135
+    'weaponFireSpecial',
     # request 102 item 3
     'fxExplosion6', 'fxExplosion12', 'fxExplosion24', 'fxExplosion48', 'fxExplosion96', 'fxExplosion192', 'fxSmokeBurstPink', 'fxSmokeBurstRed',
 }
@@ -697,10 +707,11 @@ def check(out, defined=True):
         bad.append('calls: weaponProjectileSteer %d, hdpQueryPoint %d (want 1 each)' % (len(steer), len(query)))
     bad += ['%s called at %08X' % (c, a) for a, c in sorted(flow.calls.items())
             if c and c.startswith('portBalance')
-            and c not in ('portBalanceBoomerangCatch', 'portBalancePickupPass')]   # requests 95 (G25), 124 (G30)
+            and c not in ('portBalanceBoomerangCatch', 'portBalancePickupPass',     # requests 95 (G25), 124 (G30)
+                          'portBalanceBoomerangBack')]                          # request 135 (G35)
     bad += ['%s linked (the spiral is retail)' % f for f in sorted(sizes) if f.startswith('portBalanceSpiral')]
-    report('2. G12 spiral (retail): weaponProjectileUpdate retail, no portBalance call but bit 28\'s catch and the '
-           'second word\'s pickup pass', bad)
+    report('2. G12 spiral (retail): weaponProjectileUpdate retail, no portBalance call but bit 28\'s catch and return '
+           'damage and the second word\'s pickup pass', bad)
 
     # G13
     flow = flow_of('areaDamage')
@@ -1078,6 +1089,38 @@ def check(out, defined=True):
     bad += ricochet_keep_run(out, link, sizes)
     report('2. G34 ricochet with no free slot (portBalance2 bit 5): refused at no cost with the bit, retail\'s '
            'lost ammo without it (MIPS run)', bad)
+
+    # G35 (request 135)
+    bad = []
+    for fn, gate in (('weaponFireSpecial', 'portBalanceBoomerangOut'),
+                     ('weaponProjectileUpdate', 'portBalanceBoomerangBack'),
+                     ('weaponProjectileSteer', 'portBalanceBoomerangBack')):
+        flow = flow_of(fn)
+        if not flow:
+            bad.append('no ' + fn)
+            continue
+        bad += list(flow.problems)
+        if len(gate_calls(flow, gate)) != 1:
+            bad.append('%s: %s x%d (want once)' % (fn, gate, len(gate_calls(flow, gate))))
+    body = strip_comments(c_body(ROOT / 'src/semantic/weapon_basic.c', 'weaponFireSpecial'))
+    if not re.search(r'#ifdef TM2_PORT_BALANCE\s*slot = \(short\)weaponFireRoadkillBoomerang\(id, effect, ang, pos, '
+                     r'portBalanceBoomerangOut\(10\), lookup\);\s*#else\s*slot = \(short\)weaponFireRoadkillBoomerang\('
+                     r'id, effect, ang, pos, 10, lookup\);\s*#endif', body):
+        bad.append('weaponFireSpecial: case 0x90 does not throw with portBalanceBoomerangOut(10) (10 in the #else)')
+    body = strip_comments(c_body(ROOT / 'src/semantic/projectile_hit.c', 'weaponProjectileUpdate'))
+    if not re.search(r'p->target = p->victim->pos;\s*#ifdef TM2_PORT_BALANCE\s*p->damage = portBalanceBoomerangBack\('
+                     r'p->damage\);\s*#else\s*p->damage <<= 2;\s*#endif\s*p->rate = 30;', body):
+        bad.append('weaponProjectileUpdate: the type 51 turn does not take portBalanceBoomerangBack (<<= 2 in the '
+                   '#else)')
+    body = strip_comments(c_body(ROOT / 'src/semantic/car_contact_resolve.c', 'weaponProjectileSteer'))
+    if not re.search(r'if \(rec->victim->pos\[0\] != rec->target\[0\]\) \{\s*#ifdef TM2_PORT_BALANCE\s*'
+                     r'rec->count = portBalanceBoomerangBack\(rec->count\);\s*#else\s*rec->count <<= 2;\s*#endif\s*'
+                     r'rec->rate = 30;', body):
+        bad.append('weaponProjectileSteer: the type 0x33 turn does not take portBalanceBoomerangBack (<<= 2 in the '
+                   '#else)')
+    bad += boomerang_damage_run(out, link, sizes)
+    report('2. G35 Roadkill\'s boomerang (bit 28): 12 going out, 40 coming back with the bit; retail\'s 10 and x 4 '
+           'without it (MIPS run)', bad)
 
     # 3. source
     bad = []
@@ -1676,6 +1719,37 @@ def splash_run(out, link, sizes):
                 want = min(damage, 25) if live & bit else damage
                 if got != want:
                     bad.append('portBalanceSplash(%d, big %d), word %X = %d (want %d)' % (damage, big, live, got, want))
+    return bad
+
+
+def boomerang_damage_run(out, link, sizes):
+    """G35, request 135: portBalanceBoomerangOut(retail) and portBalanceBoomerangBack(damage) in check_custom's
+    LinkMips."""
+    need = ('portBalanceBoomerangOut', 'portBalanceBoomerangBack', 'portBalanceLive')
+    miss = [n for n in need if n not in sizes and n not in link.symbols]
+    if miss:
+        return ['not in the link: ' + ', '.join(miss)]
+    from check_rollback import Image
+    from check_custom import LinkMips
+    img = Image(out)
+    hdr = (ROOT / 'include/semantic/port_balance.h').read_text(encoding='utf-8')
+    num = lambda n: int(re.search(r'#define %s\s+(0x[0-9A-Fa-f]+|\d+)' % n, hdr).group(1), 0)
+    bit, every = num('TM2_BAL_BOOMERANG'), num('TM2_BAL_ALL')
+    out_, back = num('TM2_BAL_BOOMERANG_OUT'), num('TM2_BAL_BOOMERANG_BACK')
+    bad = [] if every & bit else ['TM2_BAL_ALL lacks TM2_BAL_BOOMERANG']
+    if (out_, back) != (12, 40):
+        bad.append('TM2_BAL_BOOMERANG_OUT / _BACK %d / %d (want 12 / 40, request 135)' % (out_, back))
+    sym = lambda n: link.symbols[n]['address']
+    for d in (10, 12, 1, 0, 100):
+        for live in (bit, 0, 0xFFFFFFFF & ~bit, 0xFFFFFFFF):
+            on = bool(live & bit)
+            for fn, want in (('portBalanceBoomerangOut', out_ if on else d),
+                             ('portBalanceBoomerangBack', back if on else d << 2)):
+                lm = LinkMips(img, {})
+                lm.m.wr(sym('portBalanceLive'), 4, live)
+                got = lm.run(fn, (d,))
+                if got != want:
+                    bad.append('%s(%d), word %X = %d (want %d)' % (fn, d, live, got, want))
     return bad
 
 

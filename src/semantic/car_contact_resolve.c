@@ -5,7 +5,7 @@
 #include "semantic/port_hazards.h"   /* request 38 (ARENA_SWITCHES.md) */
 #endif
 #ifdef TM2_PORT_BALANCE
-#include "semantic/port_balance.h"   /* request 95 (bit 28): portBalanceBoomerangCatch */
+#include "semantic/port_balance.h"   /* requests 95, 135 (bit 28): portBalanceBoomerangCatch, ...Back */
 #endif
 
 #define HREC(p) ((struct TM2HumanRecord *)(p))
@@ -139,7 +139,11 @@ void __attribute__((section(".text_800DA5B4"))) weaponProjectileSteer(TM2Seeker 
     if (rec->type == 0x33) {
         if (DISTANCE(rec->pos, rec->car->pos) > TM2_SPECIAL_NUM_ID(SEEKER_OWNER(rec), TM2_SPN_TURNBACK, 300)) {
             if (rec->victim->pos[0] != rec->target[0]) {
-                rec->count <<= 2;
+#ifdef TM2_PORT_BALANCE
+                rec->count = portBalanceBoomerangBack(rec->count);   /* request 135 (bit 28): 40, not 12 x 4 */
+#else
+                rec->count <<= 2;   /* the damage (+0x0A) */
+#endif
                 rec->rate = 30;
                 rec->delay = 50;
                 missileSetTrailColor(rec->id, 255, 0, 0);
