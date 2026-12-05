@@ -2119,15 +2119,17 @@ HIDDEN_PORT = {'portHiddenAreasBegin', 'portHiddenAreasEnd', 'portHiddenChurch',
                'portHiddenRoofBuild', 'portHiddenRoofMesh', 'portHiddenRoofMove', 'portHiddenAreasDrawn',
                'portHiddenTemple', 'portHiddenZoneIs', 'portHiddenBurb',   # requests 97, 119
                'portHiddenSwamp',                                          # request 129
+               'portHiddenSroof',                                          # request 134
                'portHiddenSubway', 'portHiddenKidIs', 'portHiddenRecIs', 'portHiddenOpen',     # request 104
                'portTwoSidedBegin', 'portTwoSidedEnd'}                                         # request 113
 HIDDEN_CALLERS = {'portHiddenAreasBegin': {'renderScene'}, 'portHiddenAreasEnd': {'renderScene'},
                   'portHiddenChurch': {'portHiddenAreasBegin'},
                   'portHiddenPatch': {'portHiddenChurch', 'portHiddenTemple', 'portHiddenSubway', 'portHiddenOpen',
-                                      'portHiddenBurb', 'portHiddenSwamp'},
+                                      'portHiddenBurb', 'portHiddenSwamp', 'portHiddenSroof'},
                   'portHiddenTemple': {'portHiddenAreasBegin'}, 'portHiddenBurb': {'portHiddenAreasBegin'},
-                  'portHiddenSwamp': {'portHiddenAreasBegin'},
-                  'portHiddenZoneIs': {'portHiddenTemple', 'portHiddenSubway', 'portHiddenBurb', 'portHiddenSwamp'},
+                  'portHiddenSwamp': {'portHiddenAreasBegin'}, 'portHiddenSroof': {'portHiddenAreasBegin'},
+                  'portHiddenZoneIs': {'portHiddenTemple', 'portHiddenSubway', 'portHiddenBurb', 'portHiddenSwamp',
+                                       'portHiddenSroof'},
                   'portHiddenSubway': {'portHiddenAreasBegin'}, 'portHiddenKidIs': {'portHiddenSubway'},
                   'portHiddenRecIs': {'portHiddenSubway'}, 'portHiddenOpen': {'portHiddenSubway'},
                   'portHiddenRoofBuild': {'portHiddenChurch'}, 'portHiddenRoofMesh': {'portHiddenRoofBuild'},
@@ -3159,6 +3161,62 @@ def hidden_swamp(lm, m, ha, level):
     return bad
 
 
+# request 134 (HIDDEN_AREAS.md 19): SROOF's hall zone (zone, the city side, the hall side), its hide zone (zone, the
+# block's shell) and the seven show zones (zone, its one-sided wall)
+SROOF_HALL = (0x8007ED00, 0x80077260, 0x8007EC54)
+SROOF_SHELL = (0x8007EC3C, 0x8007EB80)
+SROOF_WALLS = ((0x8002DE34, 0x8002D980), (0x8002E314, 0x8002DE60), (0x800392B4, 0x80038E9C),
+               (0x800396F8, 0x800392E0), (0x800536C4, 0x80052064), (0x80054A10, 0x800536F0),
+               (0x8005609C, 0x80054A3C))
+SROOF_ROOT = 0x8008574C
+SROOF_PICKUP = 0x8007DE94           # pickup spot 417, in the hall side
+
+
+def hidden_sroof(lm, m, ha, level):
+    """Check 12's Roof Tops part (request 134, HIDDEN_AREAS.md 19): retail's walk of the level root reaches the city
+    side and no wall's zone child, nor the hall side, with the eye out of every zone, and the hall side (with its
+    pickup spot) but not the city nor the shell with it in all of them; with bit 6 Begin returns 10 and names the
+    place, and the walk with the eye in or out, near and far, reaches both sides, the pickup spot and the shell, and
+    every wall within its block's finest band; End gives the file back; with a zone changed nothing is patched."""
+    zone, city, hall = SROOF_HALL
+    walls = {w for z, w in SROOF_WALLS}
+    bad = []
+    for eye_in in (False, True):
+        seen = set()
+        hidden_walk(m, [SROOF_ROOT], 50 * 50, eye_in, seen)
+        want = (hall in seen and SROOF_PICKUP in seen and city not in seen and SROOF_SHELL[1] not in seen) if eye_in             else (city in seen and hall not in seen and SROOF_PICKUP not in seen and not walls & seen)
+        if not want:
+            bad.append('SROOF: the retail walk (eye %s) is not what HIDDEN_AREAS.md 19 says' % ('in' if eye_in else
+                                                                                              'out'))
+    before = level()
+    rv = s32(lm.run('portHiddenAreasBegin', (3,)))
+    if rv != 10 or m.rd(ha, 4) != 6 or m.rd(ha + 8 + 12, 4) != 10:
+        bad.append('SROOF: Begin returned %d, place %d, drawn[3] %d (want 10, 6, 10)' % (rv, m.rd(ha, 4),
+                                                                                       m.rd(ha + 20, 4)))
+    for d in (50, 300, 2000, 20000):
+        for eye_in in (False, True):
+            seen = set()
+            hidden_walk(m, [SROOF_ROOT], d * d, eye_in, seen)
+            miss = [n for n, x in (('city', city), ('hall', hall), ('pickup spot', SROOF_PICKUP),
+                                   ('shell', SROOF_SHELL[1])) if x not in seen]
+            if d < 700:                 # the walls are in their blocks' finest records ([0,700) / [0,1000) world)
+                miss += ['wall %08X' % w for w in sorted(walls - seen)]
+            if miss:
+                bad.append('SROOF at %d (eye %s the zones): not reached: %s' % (d, 'in' if eye_in else 'out',
+                                                                                ', '.join(miss)))
+    lm.run('portHiddenAreasEnd')
+    if level() != before or m.rd(ha + 4, 4) != 0:
+        bad.append('SROOF: the level differs from the file after End')
+    for z in (zone, SROOF_SHELL[0], SROOF_WALLS[4][0]):
+        m.wr(z, 1, 2)
+        rv = s32(lm.run('portHiddenAreasBegin', (3,)))
+        lm.run('portHiddenAreasEnd')
+        m.wr(z, 1, 11)
+        if rv != 0 or level() != before:
+            bad.append('SROOF: with zone %08X changed Begin returned %d (want 0)' % (z, rv))
+    return bad
+
+
 def check_hidden_areas(out):
     """Check 12 (request 72): portHiddenAreasBegin / End in LinkMips on the disc's two Paris files and ISLANDS."""
     from check_rollback import Image
@@ -3202,7 +3260,7 @@ def check_hidden_areas(out):
                 quads.append(vs)
                 prim += m.rd(prim + 2, 1) * 4
         return quads
-    for name in ('PARIS', 'PARIS2', 'ISLANDS', 'HKONG', 'BURB', 'SWAMP'):
+    for name in ('PARIS', 'PARIS2', 'ISLANDS', 'HKONG', 'BURB', 'SWAMP', 'SROOF'):
         dmd = Dmd(name, disc.get('/DMD/%s.DMD' % name))
         lm = LinkMips(img, {})
         m = lm.m
@@ -3226,6 +3284,9 @@ def check_hidden_areas(out):
             continue
         if name == 'SWAMP':             # request 129: the cells and the edge skirt
             bad += hidden_swamp(lm, m, ha, level)
+            continue
+        if name == 'SROOF':             # request 134: the hotel's hall, its shell, the one-sided walls
+            bad += hidden_sroof(lm, m, ha, level)
             continue
         c = HIDDEN_CHURCH.get(name)
         if c is None:                   # another level: nothing listed
@@ -3351,7 +3412,8 @@ def check_hidden_areas(out):
           'door) and put back; the bit clear and ISLANDS untouched; request 75: the roof behind the towers; '
           'request 78: the nave\'s top at the roof with the eye above it; requests 97 / 104: Hong Kong\'s temple and '
           'subway; request 119: Cyburbia\'s suburb and ring both drawn; request 129: Suicide Swamp\'s five cells and '
-          'its edge skirt -> %s' % ('ok' if not bad else 'FAIL'))
+          'its edge skirt; request 134: Roof Tops\' hall and its city, the shell and seven walls -> %s'
+          % ('ok' if not bad else 'FAIL'))
     for b in bad[:12]:
         print('     ' + b)
     return bad

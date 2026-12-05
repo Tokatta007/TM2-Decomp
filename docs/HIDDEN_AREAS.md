@@ -149,7 +149,7 @@ eye above the roof instead; section 9):
 the eye in it walks the inside only, 327 vs 136: section 14); four buildings as a 12-polygon box outside / 291 polygons inside their region (`80038B94`, `80038CE0`, `80049F64`, `8004A000`); **portal cards** `80063FB4`, `80064524`, `80064B40`: outside, a 4-polygon picture across a passage mouth (x or y = +-3,481), inside, the 53-58 polygons beyond; the centre's 73-polygon structure shown only from the three passages (`80048CE0`, `80048D68`, `80048DF0`) | **the passages behind the cards: yes** (retail already uses portal impostors); the arena swaps: no |
 | SWAMP | 5 show, 1 hide | cells: big parts of the arena (55-216 meshes, 198-2,265 polygons, e.g. `8005D854`, `8003B2EC`) drawn only while the eye is in the columns of space that can see them; `8002AD54` hides 16 polygons (the ground's edge skirt, section 18) | not interiors (visibility cells, CONFIRMED by request 129); all drawn with bit 6 (section 18) |
 | BURB (Cyburbia) | 1 swap | `8008B580`: the suburb (in its region) or the ring highway around it (out), two areas that share no surface (request 119 corrected this: not two versions; section 17) | yes, request 119 |
-| SROOF (Roof Tops) | 7 show, 1 hide, 9 swaps | **an upper hall** at x 5,120..12,400, y 3,600..6,800, z 7,400..8,000 (the second region a corridor): swap `8007ED00` (outside 4,863 polygons, inside 782) + hide `8007EC3C` (120 polygons gone while inside) + 8 swaps of 12 / 10 vs 58 polygons at z 8,000..9,200 (its roof parts, GUESS); walls drawn only from one side (`8002DE34`, `8002E314`, `800392B4`, `800396F8`, 18-21 polygons; `800536C4`, `80054A10`, `8005609C` on the arena's edges, 93-109) | **the hall: yes** (GUESS); the walls: safe to draw always |
+| SROOF (Roof Tops) | 7 show, 1 hide, 9 swaps | **an upper hall** at x 5,120..12,400, y 3,600..6,800, z 7,400..8,000 (the second region a corridor): swap `8007ED00` (outside 4,863 polygons, inside 782) + hide `8007EC3C` (120 polygons gone while inside) + 8 swaps of 12 / 10 vs 58 polygons at z 8,000..9,200 (its roof parts, GUESS); walls drawn only from one side (`8002DE34`, `8002E314`, `800392B4`, `800396F8`, 18-21 polygons; `800536C4`, `80054A10`, `8005609C` on the arena's edges, 93-109) | **the hall: built** (request 134, section 19); the walls: built (drawn always); the roof swaps: detail swaps, left |
 | DISH (Moscow), DEN (Holland) | 0 | | |
 
 **Short-band pieces under other geometry** (a drawing LOD record ending before 4,800 world units whose meshes lie
@@ -1367,3 +1367,105 @@ clouds and sky" was found port-side (the Vulkan renderer only).
 - **With the bit:** Begin returns 6 and place 5. The walk reaches every cell and the skirt, eye in or out, at 50, 300,
   2,000 and 20,000 world units (the skirt's two meshes at their own bands).
 - **End** gives the file back. With a cell's zone or the hide zone changed, nothing is patched.
+
+## 19. Request 134 (2026-12-04 games): Roof Tops' hotel hall from above, and Suicide Swamp audited again (built for Roof Tops; `portVisual` bit 6, `TM2_PORT_HIDDEN_AREAS`)
+
+Asked from a player's report: on Roof Tops, from above the hotel's upper hall nothing in it shows (its pickups, its
+exit corridor) until the car drops in. On Suicide Swamp, with request 129 in the build, parts of the arena still
+appear only as the car gets close.
+
+### 19.1 Roof Tops (CONFIRMED, `SROOF.DMD`, the level model root `8008574C`)
+
+**What hides the hall: one zone, not LOD bands.** Zone `8007ED00` (flag 0) has two regions, in position units:
+- the hall: x 9,200..12,400, y 3,600..6,800, z 7,400..8,000;
+- the corridor: x 5,120..9,200, y 5,520..6,448, z 7,400..7,880. Its west end is open.
+
+With the eye in one of them the walker takes the hall's side only (`8007EC54`, 38 meshes, 794 polygons). Anywhere
+else it takes the rest of the arena only (`80077260`, 236 meshes, 4,546 polygons). Section 3's 4,863 / 782 counted
+every LOD record. The hall's side holds:
+- the corridor (`[0,120)` / `[120,1000)` pieces) and the hall's nine cells; their coarse records are the ones the far
+  LOD extends;
+- **the pickups:** pickup spot 417 (`8007DE94`, at 10,800, 4,297, 7,400, with its animation) and the four pads
+  (`8007DEFC` behind the selects `8007E0D8`, `8007E120`, `8007E168`, `8007E1B0`). They are level-model nodes, so the
+  zone is what hid them. Nothing else hides them;
+- the hide zone `8007EC3C` (below).
+
+**The other switches (section 3):**
+- **Hide zone `8007EC3C`** (inside the hall's side): leaves out the block's outer shell (`8007EB80`, 120 polygons)
+  while the eye is deep in the hall (x 9,680..11,920, y 4,080..6,320, and the corridor's core). Every polygon of the
+  shell is one-sided and faces out, so from inside back-face culling already leaves it out.
+- **Seven show zones** draw a one-sided wall only while the eye is in a box in front of it: `8002DE34`, `8002E314`,
+  `800392B4`, `800396F8` (building faces, 18-21 polygons) and `800536C4`, `80054A10`, `8005609C` (the arena's edges,
+  93-109). Each wall faces its box, so from behind back-face culling leaves it out as the zone did. Safe to draw
+  always. Each sits in its block's finest record (`800379E8` and `80044A78`: `[0,700)` world units; `80077244`:
+  `[0,1000)`); farther out the block's coarse record, the one the far LOD extends, draws the block instead. That
+  detail swap stays.
+- **Four roof swaps** (`80045B30`, `80046580`, `80046FD0`, `80047A20`): the same sloped faces in 12 or 58 polygons, by
+  distance. Detail swaps; left as the file has them.
+
+**The patch (bit 6, `portHiddenSroof`, after Swamp's; place `TM2_VIS_HIDDEN_SROOF` 6).**
+- **Checked first:** each of the nine zones (opcode 11, flag 0, its two children, its first region word), the hall's
+  two children are groups, the hide zone's inside group is empty and its outside group holds the shell, and each show
+  zone's inside child is a mesh with an empty outside group. Another file patches nothing.
+- **Then 10 words:**
+  - the hall zone's outside and inside words both point to `portHiddenAreas.group`, a group of the two sides (as the
+    church's, request 75); it is free on Roof Tops;
+  - the hide zone's inside word points to the shell;
+  - each show zone's outside word points to its wall.
+- `portHiddenAreasEnd` puts them back. Drawing only: the hit volumes and the hit walk read the file after End.
+
+**Drawn twice?** No. The two sides share no mesh, and no polygon of one side is coplanar with one of the other. The
+shell is only in the hide zone's outside child, the walls only in their zones' inside children. There is no stand-in
+of the hall in the city side to drop.
+
+**Cost (the walk model at Farthest, near scale 4, before the frustum).** A median of +741 polygons over the arena.
+The worst eye: 266 meshes / 5,655 polygons -> 297 / 6,661. In the hall: 135 / 2,186 -> 297 / 6,127 (the whole city
+now seen out of the corridor). Far under the 2,048-mesh cap; watch `portRenderStats`.
+
+**Test spots (position units, z up; yaw 1024 faces +x, 3072 -x):**
+
+| Spot | Eye | Yaw | Retail -> patched |
+|---|---|---|---|
+| the corridor's open west end, looking in | (5,300, 6,100, 8,200) | 1024 | the hall's side: 0 meshes -> 24 |
+| west of it, a little lower | (4,800, 6,100, 8,000) | 1024 | 0 -> 24 |
+| above the hall | (10,800, 5,200, 8,400) | any (look down) | 0 -> the hall's side; the roofs at 8,000+ cover most of it |
+| east of the hall, above | (12,800, 5,200, 8,300) | 3072 | 0 -> the hall's side |
+| in the hall, looking out of the corridor | (9,800, 6,100, 7,600) | 3072 | the city: 0 meshes -> 157 |
+
+From directly above, the roofs over the hall (z 8,000 and up) still cover most of it: the place to look in is the
+corridor's open west end (x under 5,600, y 5,950..6,250).
+
+### 19.2 Suicide Swamp: nothing more in the data
+
+Audited at Farthest with request 129's patch on (a model of the walk, near scale 1 and 4, a 375-eye grid over the
+arena):
+- **The arena loader** (`arenaLoadSuicideSwamp`) sets the background colour, the routes, the GRP and the RMP. It sets
+  no far value, no fog and no section cull. The route sections do not affect drawing.
+- **One file:** the arena has only `SWAMP.DMD`. There is no fog. Farthest's far distance is 32,000 world units, more
+  than the arena's span.
+- **LOD bands:** from every eye every LOD of the level model draws something. The only band switches are detail swaps:
+  - the 200-high structures (`8002DE90` / `8002CFE4`, 87 polygons over 3 bands to 800 world units) become a
+    one-quad card (`8002D0AC` / `8002C200`, extended);
+  - flat ground patches (`800435E8` / `80043750`, 231 polygons, `[0,400)`) become one quad (`80043684` / `8004286C`,
+    extended). At near scale 4 the swap is at 1,600 world units.
+- **The other roots** (the weapon assets `8006791C`, `8006F93C`, and `80071BB8`, `80072230`): no zones, nothing
+  switched by distance.
+- **The 40 selects and animations:** breakable props and game state, not the eye.
+- **The skirt and the cells:** request 129's patch walks all of them from anywhere.
+
+So nothing left in the level model is switched on the eye at Farthest with bit 6. If parts still pop in, the cause is
+on the port's side. To check there:
+- `portHiddenAreas.place` is 5 and `drawn[]` is 6 during the match (the patch ran on that arena);
+- bit 6 is really on in those online matches (online forces Farthest; is `portVisual` the same?);
+- `portRenderStats`: the 2,048-mesh cap and the packet bytes;
+- the renderer's own culling (frustum or distance) of whole meshes;
+- the test spots of section 18 again, with the report's route.
+
+**Checked:** `tools/check_custom.py` check 12's Roof Tops part.
+- **Retail's walk:** with the eye out of every zone the city side is reached but not the hall's side, the pickup
+  spot or any wall; with it in all of them the hall's side and the pickup spot, but not the city or the shell.
+- **With the bit:** Begin returns 10 and place 6. The walk reaches both sides, the pickup spot and the shell, eye in
+  or out, at 50, 300, 2,000 and 20,000 world units, and all seven walls at 50 and 300 (their blocks' finest bands).
+- **End** gives the file back. With the hall zone, the hide zone or a show zone changed, nothing is patched.
+
+Not tested in game. To test: the spots above, with bit 6 on and off (`TM2PC_TEST_VISUAL_MASK` `FFFFFFBF`).

@@ -13847,6 +13847,75 @@ static int PORT_TEXT portHiddenSwamp(void)
     return 1;
 }
 
+/* Roof Tops (request 134, HIDDEN_AREAS.md 19; SROOF.DMD, built for 0x80019C40, the level model is root 1). The hotel's
+ * upper hall (x 9,200..12,400, y 3,600..6,800, z 7,400..8,000) and its corridor (x 5,120..9,200, open at its west end)
+ * are a zone (8007ED00): the eye in one of its two regions walks the hall's side only (8007EC54: the corridor, the
+ * hall's nine cells, pickup spot 417 and four pads, the block's shell), outside them the rest of the arena only
+ * (80077260). No polygon of one side lies on one of the other, so the zone draws both through portHiddenAreas.group
+ * (unused on SROOF) wherever the eye is: from the corridor's open end or the roofs the hall and its pickups are
+ * there, and from inside the city is seen out of the corridor. Also:
+ *   - the hide zone 8007EC3C (in the hall's side) leaves out the block's outer shell (8007EB80, 120 polygons, every
+ *     one one-sided and facing out) while the eye is deep in the hall: its inside word points to the shell too;
+ *   - seven show zones draw a one-sided wall (18-109 polygons: building faces and the arena's edges) only while the
+ *     eye is in a box on its front: their outside words point to the wall too (back-face culling leaves it out from
+ *     behind, as the zones did).
+ * The four roof swaps (80045B30, 80046580, 80046FD0, 80047A20: the same sloped faces in 12 or 58 polygons) are
+ * detail swaps and stay as the file has them. Every node is checked first (another file: nothing patched). 10 words.
+ * Returns 1 when it patched. */
+static const unsigned int portHiddenSroofZones[] __attribute__((section(".port_rodata"))) = {
+    /* zone, its outside child, its inside child, its first region: the hall, the hide zone, then the show zones */
+    0x8007ED00, 0x80077260, 0x8007EC54, 0x8007EC78,
+    0x8007EC3C, 0x8007EB80, 0x8007EB9C, 0x8007EBB4,
+    0x8002DE34, 0x8002D968, 0x8002D980, 0x8002DDF0,
+    0x8002E314, 0x8002DE48, 0x8002DE60, 0x8002E2D0,
+    0x800392B4, 0x80038E84, 0x80038E9C, 0x80039270,
+    0x800396F8, 0x800392C8, 0x800392E0, 0x800396B4,
+    0x800536C4, 0x8005204C, 0x80052064, 0x80053680,
+    0x80054A10, 0x800536D8, 0x800536F0, 0x800549CC,
+    0x8005609C, 0x80054A24, 0x80054A3C, 0x80056058,
+};
+#define PORT_SROOF_ZONES 9
+static int PORT_TEXT portHiddenSroof(void)
+{
+    struct TM2PortHiddenAreas *h = &portHiddenAreas;
+    const unsigned int *z;
+    unsigned char *g;
+    int i;
+
+    for (i = 0; i < PORT_SROOF_ZONES; i++) {
+        z = portHiddenSroofZones + 4 * i;
+        if (!portHiddenZoneIs(z[0], z[1], z[2], 0) || HIDDEN_W(z[0], 16) != z[3] || ((unsigned char *)z[1])[0] != 1)
+            return 0;
+        if (i == 0) {           /* the hall: two groups */
+            if (((unsigned char *)z[2])[0] != 1)
+                return 0;
+        } else if (i == 1) {    /* the hide zone: the shell's group, an empty inside group */
+            if (((unsigned char *)z[2])[0] != 1 || ((unsigned char *)z[2])[20] != 0 || ((unsigned char *)z[1])[20] != 1)
+                return 0;
+        } else if (((unsigned char *)z[2])[0] != 0 || ((unsigned char *)z[1])[20] != 0)
+            return 0;           /* a show zone: a wall mesh, an empty outside group */
+    }
+    if (h->count + PORT_SROOF_ZONES + 1 > TM2_VIS_HIDDEN_PATCHES)
+        return 0;
+    /* the group (opcode 1): no sphere, never culled (+21 bit 2), two children from +24 */
+    g = portHiddenAreas.group;
+    for (i = 0; i < 24; i++)
+        g[i] = 0;
+    g[0] = 1;
+    g[20] = 2;
+    g[21] = 4;
+    HIDDEN_W(g, 24) = portHiddenSroofZones[1];
+    HIDDEN_W(g, 28) = portHiddenSroofZones[2];
+    portHiddenPatch((unsigned int *)(portHiddenSroofZones[0] + 8), (unsigned int)g);
+    portHiddenPatch((unsigned int *)(portHiddenSroofZones[0] + 12), (unsigned int)g);
+    portHiddenPatch((unsigned int *)(portHiddenSroofZones[4] + 12), portHiddenSroofZones[5]);  /* inside: the shell too */
+    for (i = 2; i < PORT_SROOF_ZONES; i++) {
+        z = portHiddenSroofZones + 4 * i;
+        portHiddenPatch((unsigned int *)(z[0] + 8), z[2]);      /* outside: the wall too */
+    }
+    return 1;
+}
+
 /* Request 104 (HIDDEN_AREAS.md 15): node `node` a group (opcode 1) whose child `k` is `child`. */
 static int PORT_TEXT portHiddenKidIs(unsigned int node, int k, unsigned int child)
 {
@@ -14076,6 +14145,8 @@ int PORT_TEXT portHiddenAreasBegin(int view)
             h->place = TM2_VIS_HIDDEN_BURB;     /* request 119 */
         else if (portHiddenSwamp())
             h->place = TM2_VIS_HIDDEN_SWAMP;    /* request 129 */
+        else if (portHiddenSroof())
+            h->place = TM2_VIS_HIDDEN_SROOF;    /* request 134 */
         /* request 78: the eye above the roof (viewGetEyeTrans is minus the eye's position): the nave's top at the
            roof's height for this walk, the roof's turn moved to keep it at z 832 */
         if (portHiddenRoof.built == 2 && -viewGetEyeTrans(view)[2] > TM2_VIS_HIDDEN_ROOF_Z &&
