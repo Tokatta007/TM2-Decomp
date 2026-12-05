@@ -1821,9 +1821,9 @@ tested in game.
 
 ## 37. Request 123: computer teammates' aim in a team game (`portAiAim`'s `t < 9`; built: `TM2_PORT_TEAM_LOCKS`)
 
-Asked 2026-11-24 (KinggzZ, v1.0.14, King of the Hill with teams: red was him and 14 computer cars, blue Dark Tooth
-alone). His teammates' homing missiles and specials locked onto him. Items 1 and 2 are the port's own function
-(`decomp/files/src/port/port_ai.c` in the port repository, read only); item 3 is the game's code.
+Asked 2026-11-24 (a player's report, v1.0.14, King of the Hill with teams: red was the player and 14 computer cars,
+blue Dark Tooth alone). The player's teammates' homing missiles and specials locked onto them. Items 1 and 2
+are the port's own function (`decomp/files/src/port/port_ai.c` in the port repository, read only); item 3 is the game's code.
 
 | Item | Result |
 |---|---|
@@ -1868,11 +1868,11 @@ alone). His teammates' homing missiles and specials locked onto him. Items 1 and
   computer car drives and in `weaponFireSelected`'s melee check, which only forces the straight machine guns when that
   car is within 400 and ahead. It is not a lock. Your `teams_retarget` writes -1 only when an enemy player is in, but
   a nearer teammate player was still the one returned: the car drove at its teammate, and the melee check could
-  force the machine guns at him. **Built** with `TM2_PORT_TEAM_LOCKS` (37.3).
-- **Why KinggzZ's teammates hit him:**
+  force the machine guns at that teammate. **Built** with `TM2_PORT_TEAM_LOCKS` (37.3).
+- **Why the player's teammates hit them:**
   1. Dark Tooth's record was past the 9th, so `portAiAim` skipped him and fell to its player search.
   2. The only player was a teammate, so `best < 0` and it returned 0.
-  3. Retail then wrote `AI_AIM_TARGET(owner)`, human 0's position: him.
+  3. Retail then wrote `AI_AIM_TARGET(owner)`, human 0's position: the player.
 
 ### 37.2 `portAiAim` with items 1 and 2 (for `decomp/files/src/port/port_ai.c`)
 
@@ -1964,7 +1964,7 @@ int portAiAim(int owner, int *out, int mode)
 
 ## 38. Request 124: the ricochet bomb trapped between a wall and a pickup (built: `portBalance2` bit 0)
 
-Asked 2026-11-25 (Zen, v1.0.15, a photo mode replay video, Hong Kong). A ricochet bomb rolled through a Power pickup
+Asked 2026-11-25 (a player's report, v1.0.15, a photo mode replay video, Hong Kong). A ricochet bomb rolled through a Power pickup
 near a wall, bounced off the wall, then went back and forth between the wall and the pickup until its life ran out.
 The details are in `BALANCE.md` 26.
 
@@ -2029,7 +2029,7 @@ wreck does (`AI_LIVES.md` 1.2), by its timer only, and a player out of lives get
 
 ## 41. Request 127: mines don't stay forever (built: `portBalance2` bits 2, 3)
 
-Asked 2026-11-25 (Ryupichu, Tegu and SuperflyKev; the user). The details are in `BALANCE.md` 27.
+Asked 2026-11-25 (players' reports; the user). The details are in `BALANCE.md` 27.
 
 | Item | Result |
 |---|---|
