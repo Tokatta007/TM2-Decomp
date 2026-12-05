@@ -181,6 +181,8 @@ typedef char tm2_port_steady_shadow_size[(sizeof(struct TM2PortSteadyShadow) == 
                                        HIDDEN_AREAS.md 17) */
 #define TM2_VIS_HIDDEN_SWAMP 5      /* place: Suicide Swamp's visibility cells and edge skirt, SWAMP.DMD (request
                                        129, HIDDEN_AREAS.md 18) */
+#define TM2_VIS_HIDDEN_SROOF 6      /* place: Roof Tops' hotel hall and corridor, its shell and one-sided walls,
+                                       SROOF.DMD (request 134, HIDDEN_AREAS.md 19) */
 struct TM2PortHiddenAreas {
     int place;                                  /* +0x00 TM2_VIS_HIDDEN_*: what the latest walk found */
     int count;                                  /* +0x04 words patched now (0 outside a walk) */
