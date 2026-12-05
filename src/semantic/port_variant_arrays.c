@@ -10949,6 +10949,19 @@ int PORT_TEXT portBalanceBoomerangCatch(void *rec, int *pt)
     return 1;
 }
 
+/* Request 135 (BALANCE.md 31, bit 28): Roadkill's boomerang does TM2_BAL_BOOMERANG_OUT going out (retail 10, the
+ * thrower's argument) and TM2_BAL_BOOMERANG_BACK coming back (retail 4 x the out damage, so 40 as retail, not
+ * 12 x 4). Any thrower (a computer's Roadkill and a mod car with the special too); no mod car number sets these. */
+int PORT_TEXT portBalanceBoomerangOut(int retail)
+{
+    return BAL(TM2_BAL_BOOMERANG) ? TM2_BAL_BOOMERANG_OUT : retail;
+}
+
+int PORT_TEXT portBalanceBoomerangBack(int damage)
+{
+    return BAL(TM2_BAL_BOOMERANG) ? TM2_BAL_BOOMERANG_BACK : damage << 2;
+}
+
 /* weaponTick, the machine guns (bit 15): `held` = the gun request this frame. 0 = fire as retail; 1 = refused; 2 =
  * refused and the press is new (the denied sound once per press, not every frame the button is held). */
 int PORT_TEXT portBalanceGunsRefused(void *car, int human, int held)

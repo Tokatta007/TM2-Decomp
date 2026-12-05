@@ -86,7 +86,7 @@ extern s32 soundStopInstance(s32, s32);
 #include "semantic/port_rollback.h"   /* request 60: ROUND_CLEAN (portSeekerTargetOk) */
 #endif
 #ifdef TM2_PORT_BALANCE
-#include "semantic/port_balance.h"   /* request 95 (bit 28): portBalanceBoomerangCatch */
+#include "semantic/port_balance.h"   /* requests 95, 135 (bit 28): portBalanceBoomerangCatch, ...Back */
 #endif
 
 #define ABS(x) __builtin_abs(x)
@@ -174,7 +174,11 @@ void __attribute__((section(".text_800DB110"))) weaponProjectileUpdate(TM2Proj *
     } else if (p->type == 51) {
         if (DISTANCE(p->pos, p->car->pos) > TM2_SPECIAL_NUM_ID(p->owner, TM2_SPN_TURNBACK, 300)) {
             p->target = p->victim->pos;
+#ifdef TM2_PORT_BALANCE
+            p->damage = portBalanceBoomerangBack(p->damage);    /* request 135 (bit 28): 40, not 12 x 4 */
+#else
             p->damage <<= 2;
+#endif
             p->rate = 30;
             p->speed = 50;
             missileSetTrailColor(p->id, 255, 0, 0);

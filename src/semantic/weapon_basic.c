@@ -10,6 +10,9 @@
 #endif
 #include "semantic/car_numbers.h"   /* request 73: TM2_SPECIAL_NUM (a mod car's special numbers) */
 #include "semantic/spu_voices.h"   /* request 87: the special's sounds carry the firer (TM2_VOICE_TAG) */
+#ifdef TM2_PORT_BALANCE
+#include "semantic/port_balance.h"   /* request 135 (bit 28): portBalanceBoomerangOut */
+#endif
 
 extern struct TM2Object *humanCarObject(int);
 extern struct TM2Object *aiCarObject(int);
@@ -263,7 +266,12 @@ weaponFireSpecial(void *car, unsigned int human)
         in[0] = geom->mount_x; in[1] = 0; in[2] = geom->launch_height + 8;
         mathMulTransVec(&motion->rot_m, in, pos);
         pos[0] += motion->pos[0]; pos[1] += motion->pos[1]; pos[2] += motion->pos[2];
+#ifdef TM2_PORT_BALANCE
+        /* request 135 (bit 28, BALANCE.md 31): 12 going out */
+        slot = (short)weaponFireRoadkillBoomerang(id, effect, ang, pos, portBalanceBoomerangOut(10), lookup);
+#else
         slot = (short)weaponFireRoadkillBoomerang(id, effect, ang, pos, 10, lookup);
+#endif
         if (slot >= 0) {
             if (TM2_CAR_FEEDBACK(MODE, HUMAN->player)) {   /* H3: a remote human's positional */
                 soundPlayVariantEx(0x33, 0, 0, 99, slot, 1);

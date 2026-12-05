@@ -1598,7 +1598,7 @@ The fields: `fxRecords`, `projectile_hit.c` struct `TM2Proj`. 1 D = the source's
 - **Turned back** past 300 D from its launch point (`weaponProjectileUpdate` 800DB110 without a target, or
   `weaponProjectileSteer` 800DA5B4 with one):
   - Its target becomes the thrower's live position.
-  - Damage x4, turn rate 30, speed 50 again.
+  - Damage x4, turn rate 30, speed 50 again. (With bit 28 since request 135: 12 going out, 40 back; section 31.)
   - On the way back a wall hit (value 8) is ignored, so it flies through walls.
 - **Caught:** only in `weaponProjectileUpdate`'s two sub-steps. `projectileHitTest` must return the thrower within
   its radius: 15 for a human (< 16 D), 8 for a computer car.
@@ -2160,3 +2160,28 @@ After a tournament the user asked for two of the Vanilla Plus numbers to change.
 
 Not tested in game. To test: Vanilla Plus, one driver lays 4 mines and the first disappears. Shadow's special does
 25 to a car next to it on flat ground and on a ramp.
+
+## 31. Request 135 (2026-12-05): Roadkill's boomerang 12 going out, 40 coming back (bit 28)
+
+Few players pick Roadkill, and the user finds his special too weak. Retail's boomerang does 10 going out and 4 times
+that, 40, coming back. The user asked for 12 going out with the return kept at 40.
+
+**Built, under bit 28 (`TM2_BAL_BOOMERANG`, request 95's Roadkill balancing; on with Vanilla Plus and online):**
+- **Going out:** `weaponFireSpecial`'s case 0x90 throws with `portBalanceBoomerangOut(10)`: `TM2_BAL_BOOMERANG_OUT`
+  12 with the bit, retail's 10 without it.
+- **Coming back:** the turn sets the damage to `portBalanceBoomerangBack(damage)`: `TM2_BAL_BOOMERANG_BACK` 40 with
+  the bit (not 12 x 4 = 48), retail's `damage << 2` without it. Both of retail's turns take it:
+  - `weaponProjectileUpdate` (`p->damage`), for a boomerang thrown with no target;
+  - `weaponProjectileSteer` (`rec->count`, the same field +0x0A), for one thrown at a locked target.
+- **Who:** every thrower of the special, the computer's Roadkill too, and a mod car with the boomerang. No mod car
+  number (`TM2_SPECIAL_NUM`) sets the boomerang's damage (only its turn distance), so there is nothing to keep.
+- **Retail and the bit clear:** unchanged. The three retail builds are byte-identical.
+- **Online:** the same build gives the same numbers on every machine. Nothing new to hash.
+
+**Checked:** `tools/check_balance.py` G35:
+- each of the three sites calls its function once, with retail's 10 and `<<= 2` in the `#else`;
+- a LinkMips run of both functions: 12 and 40 with bit 28 for any damage, the argument and 4 x it without it;
+- `TM2_BAL_ALL` has bit 28.
+
+Not tested in game. To test: Vanilla Plus, an outbound hit does 12 and a return hit 40, both thrown freely and at a
+locked target; with the bit clear (`TM2PC_BAL_OFF=10000000`) 10 and 40.

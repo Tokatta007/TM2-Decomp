@@ -181,6 +181,8 @@
 /* The numbers (BALANCE.md 3) */
 #define TM2_BAL_BOOMERANG_CATCH 20      /* bit 28: the catch distance (the source's DISTANCE, 8 position units: 160);
                                          retail's steering removes the boomerang inside it */
+#define TM2_BAL_BOOMERANG_OUT  12       /* bit 28 (request 135): the boomerang's damage going out (retail 10) */
+#define TM2_BAL_BOOMERANG_BACK 40       /* bit 28 (request 135): its damage coming back (retail the out damage x 4: 40) */
 #define TM2_BAL_HAMMERHEAD_TYPE 0x20
 #define TM2_BAL_OUTLAW2_TYPE    0x30
 #define TM2_BAL_GRIMM_TYPE      0x50
@@ -364,6 +366,10 @@ extern int  portBalanceRouteBlocked(int node, int *tpos, int tsec); /* aiShouldC
 /* request 95 (bit 28, BALANCE.md 21): `rec` a projectile record (weapons.h struct TM2Projectile), `pt` its point now */
 extern int  portBalanceBoomerangCatch(void *rec, int *pt); /* weaponProjectileSteer, weaponProjectileUpdate: 1 =
                                                         caught (freed, the charge given) */
+/* request 135 (bit 28, BALANCE.md 31): the boomerang's damage going out (weaponFireSelected 0x90, retail `retail`
+ * 10) and at the turn (weaponProjectileUpdate with no target, weaponProjectileSteer with one: retail `damage << 2`) */
+extern int  portBalanceBoomerangOut(int retail);
+extern int  portBalanceBoomerangBack(int damage);
 extern void portBalanceTaserRetry(int arc);          /* weaponArcsDraw, an unconnected taser arc (bit 16): the
                                                         target search again; on a find the connect and its lift
                                                         (the one hit is retail's last tick) */
