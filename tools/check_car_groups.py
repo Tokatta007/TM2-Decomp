@@ -178,6 +178,10 @@ build.py output directory):
      boss's) are listed;
    - portDtPlayer is used only by the port code and DT_PLAYER_STORAGE_USERS (carSoundUpdate, weaponBlockInit;
      request 42: screenEnding through portCarEnding).
+   - request 136 (DARK_TOOTH_PLAYER.md 13): portCarDtPlayerSwoop and portCarDtPlayerSwoopStep reach aiBossDefeated
+     (a computer Dark Tooth in stage 2 is a target); in the source both test their AI target with portDtTargetOk
+     (the human loop keeps portDtTargetLive), and portDtTargetBoss2 takes only an AI code, a hidden car alive, not
+     cloaked, of type 0xF0, not parked, and reads aiBossDefeated between his selection and its restore.
    --expect-functions adds EXPECTED_DT_PLAYER (and, without TM2_PORT_CARS, the texture-slot stride's four
    functions DT_PLAYER_STRIDE). With --negative-control on a build with TM2_PORT_DARK_TOOTH but without
    TM2_PORT_DT_PLAYER check 14 runs too and must fail.
@@ -189,7 +193,9 @@ build.py output directory):
      where it is a function of its own; else its callers portCarSetGroup / portCarStartHuman / portCarStartAi) call
      portCarDarkToothParkHead; the paths that park a car without a park function (the spares' portCarSpecialLoadDone,
      the port's own out-of-play writes) are covered by the frame hook (slot kind 2, or dead in wreck state 4);
-   - portCarDtParkMask is used only by PARK_MASK_USERS (the two functions and the load reset portCarSpecialsReset).
+   - portCarDtParkMask is used only by PARK_MASK_USERS (the two functions and the load reset portCarSpecialsReset);
+     with TM2_PORT_DT_PLAYER also by request 136's reader (the swoop's stage-2 target test: one of PARK_MASK_READERS,
+     as the compiler inlines it).
    With --negative-control on a build without TM2_PORT_DARK_TOOTH check 16 runs too and must fail.
 
 With --negative-control on a build without TM2_PORT_CAR_GROUPS (e.g. the default variant) check 1
@@ -317,6 +323,8 @@ DARK_TOOTH_PORT = {
 }
 # request 46 (check 16): the park mask's users, and the park paths that must hide the head through the port function
 PARK_MASK_USERS = {'portCarDarkToothParkHead', 'portCarDarkToothParked', 'portCarSpecialsReset'}
+# request 136: the player's swoop reads it (a parked Dark Tooth in stage 2 is no target)
+PARK_MASK_READERS = {'portDtTargetBoss2', 'portDtTargetOk', 'portCarDtPlayerSwoop', 'portCarDtPlayerSwoopStep'}
 PARK_PATHS = ('portCarParkSlot', 'portCarParkAi')
 # Dark Tooth's single retail state (retail VA, bytes): PER_CAR_PLAN.md A.2 row 6, SURVIVAL.md 1.6
 DARK_TOOTH_STATE = {
@@ -1998,6 +2006,30 @@ def check_dt_player(out, defined=True):
         print('portDtPlayer used by %d port functions and the game functions %s (others: %s) -> %s' % (
             len(users) - len(game_users), ' '.join(game_users) or 'none', other or 'none', 'ok' if good else 'FAIL'))
         ok = ok and good
+    # request 136: a computer Dark Tooth in stage 2 is a swoop target
+    import re
+    bad = sorted(fn for fn in ('portCarDtPlayerSwoop', 'portCarDtPlayerSwoopStep')
+                 if fn not in kinds or 'aiBossDefeated' not in reach([fn]))
+    src = (ROOT / 'src/semantic/port_variant_arrays.c').read_text(encoding='utf-8')
+    src = re.sub(r'/\*.*?\*/', '', src, flags=re.S)
+    if len(re.findall(r'!portDtTargetOk\(0x100 \+ i, &c\)', src)) != 1 or \
+            len(re.findall(r'!portDtTargetOk\(DT_TARGET, &t\)', src)) != 1 or \
+            len(re.findall(r'!portDtTarget\(i, &c\) \|\| !portDtTargetLive\(&c\)', src)) != 1:
+        bad.append("the swoop's target tests (AI and the update: portDtTargetOk; humans: portDtTargetLive)")
+    m = re.search(r'static int PORT_TEXT portDtTargetBoss2\(int code, struct PortDtTarget \*t\)\s*\{(.*?)\n\}', src,
+                  re.S)
+    body = m.group(1) if m else ''
+    for name, pat in (('the AI code', r'code < 0x100'), ('the hidden car', r't->obj->visible'),
+                      ('dead', r't->state->dead'), ('hp', r't->stats->hp <= 0'), ('the cloak', r't->weapons->invisible'),
+                      ('the type', r'a->type != 0xF0'), ('the park mask', r'portCarDtParkMask\[a->slot >> 5\]'),
+                      ('the stage in his selection', r'sel = portCarSpecialSelect\(portCarKey\(a->slot, 0xF0\)\);\s*'
+                                                     r'r = aiBossDefeated\(\);\s*portCarSpecialRestore\(sel\);')):
+        if not re.search(pat, body):
+            bad.append('portDtTargetBoss2: no test of ' + name)
+    good = not bad
+    print('request 136: a computer Dark Tooth in stage 2 is a swoop target (stage, alive, not cloaked, not parked; '
+          'his selection put back): %s -> %s' % ('; '.join(bad) or 'ok', 'ok' if good else 'FAIL'))
+    ok = ok and good
     if not defined:
         print('player Dark Tooth (negative control): %s' % ('FAIL as expected' if not ok else 'passed: the check is blind'))
     return ok
@@ -2042,9 +2074,14 @@ def check_park_head(out, names, defined=True):
         for p_c, rtype, v_c, item, name in relocs:
             if rtype != 4 and sym['address'] <= v_c < sym['address'] + 8:
                 users.add(owner(rows, p_c) or 'data@%08X' % p_c)
-        good = users == PARK_MASK_USERS
-        print('parked head: portCarDtParkMask used by %s (expected %s) -> %s' % (
-            ' '.join(sorted(users)) or 'none', ' '.join(sorted(PARK_MASK_USERS)), 'ok' if good else 'FAIL'))
+        readers = users - PARK_MASK_USERS
+        if 'TM2_PORT_DT_PLAYER' in names:       # request 136: one reader, the swoop's stage-2 target test
+            good = PARK_MASK_USERS <= users and bool(readers) and readers <= PARK_MASK_READERS
+        else:
+            good = users == PARK_MASK_USERS
+        print('parked head: portCarDtParkMask used by %s (expected %s%s) -> %s' % (
+            ' '.join(sorted(users)) or 'none', ' '.join(sorted(PARK_MASK_USERS)),
+            ' and a request 136 reader' if 'TM2_PORT_DT_PLAYER' in names else '', 'ok' if good else 'FAIL'))
         ok = ok and good
     if not defined:
         print('parked head (negative control): %s' % ('FAIL as expected' if not ok else 'passed: the check is blind'))

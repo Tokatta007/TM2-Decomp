@@ -3223,6 +3223,33 @@ static int PORT_TEXT portDtTargetLive(struct PortDtTarget *t)
     return t->obj->visible && !t->state->dead && t->stats->hp > 0;
 }
 
+/* Request 136 (DARK_TOOTH_PLAYER.md 13): a computer Dark Tooth in his second stage keeps his truck object hidden
+ * (carApplyDamage hid it at his first death; the head on his small car is what is drawn), so portDtTargetLive never
+ * takes him. On level 8 he is the last car, so the special found nothing and was given back. He counts when alive
+ * (!dead, hp > 0), in stage 2 (aiBossDefeated() inside his selection), not cloaked (weapons.invisible) and not
+ * parked (request 46's mask). Called inside the swooping player's selection: his is selected and put back. */
+static int PORT_TEXT portDtTargetBoss2(int code, struct PortDtTarget *t)
+{
+    struct TM2AIRecord *a;
+    int sel, r;
+
+    if (code < 0x100 || t->obj->visible || t->state->dead || t->stats->hp <= 0 || t->weapons->invisible)
+        return 0;
+    a = aiCarGet(code - 0x100);
+    if (a->type != 0xF0 || (unsigned int)a->slot >= 64 || (portCarDtParkMask[a->slot >> 5] >> (a->slot & 31)) & 1)
+        return 0;
+    sel = portCarSpecialSelect(portCarKey(a->slot, 0xF0));
+    r = aiBossDefeated();
+    portCarSpecialRestore(sel);
+    return r != 0;
+}
+
+/* The swoop's test of target code `code`: drawn and alive, or (request 136) a computer Dark Tooth in stage 2. */
+static int PORT_TEXT portDtTargetOk(int code, struct PortDtTarget *t)
+{
+    return portDtTargetLive(t) || portDtTargetBoss2(code, t);
+}
+
 /* The boss's stage-1 hover (ai_dark_tooth_boss.c): 240 above the truck in the truck's frame, placed exactly from the
  * car (exact) or, back from a swoop, blended 40 toward it as the boss's head always is; then the boss's sway (pitch
  * +-100 per update, turning between 683 and -682, and the yaw step) while the car is not frozen. Returns the
@@ -3271,7 +3298,7 @@ static void PORT_TEXT portCarDtPlayerSwoopStep(struct TM2HumanRecord *h, struct 
     int k;
 
     DT_SWOOP_TIMER++;
-    if (!portDtTarget(DT_TARGET, &t) || !portDtTargetLive(&t)) {
+    if (!portDtTarget(DT_TARGET, &t) || !portDtTargetOk(DT_TARGET, &t)) {    /* request 136: a stage-2 boss too */
         darkToothSwooping = 2;
         return;
     }
@@ -3467,7 +3494,8 @@ void PORT_TEXT portCarDtPlayerHead(void *human)
 }
 
 /* weaponFireSpecial, case 0xF0 of a human (inside his selection): the boss's swoop at the nearest car (human or AI,
- * not his own) that is alive and drawn, within 4000 world units of the truck (the boss's range and distance).
+ * not his own) that is alive and drawn (a computer Dark Tooth in stage 2 too, request 136), within 4000 world
+ * units of the truck (the boss's range and distance).
  * Returns 0 (the caller refunds the special) when no car is in range, the head is swooping or he has no head. */
 int PORT_TEXT portCarDtPlayerSwoop(void *human)
 {
@@ -3493,7 +3521,7 @@ int PORT_TEXT portCarDtPlayerSwoop(void *human)
         }
         n = aiCarCount();
         for (i = 0; i < n; i++) {
-            if (!portDtTarget(0x100 + i, &c) || !portDtTargetLive(&c))
+            if (!portDtTarget(0x100 + i, &c) || !portDtTargetOk(0x100 + i, &c))    /* request 136 */
                 continue;
             d = DT_DIST(h->motion.pos, c.pos);
             if (d < best_d) {
