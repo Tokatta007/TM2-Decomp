@@ -550,3 +550,38 @@ Checked: `check_custom.py` check 29 (`portCarDtPlayerStart` in LinkMips: the fla
 six planes against the head's box, the truck back with the bit clear, other types untouched), and check 10's phase-2
 carousel load. **Not tested in game.**
 
+## 13. Request 136 (2026-12-06): the swoop at a computer Dark Tooth in his second stage (built)
+
+From a player's report: in the Tournament as Dark Tooth, against the boss's second stage on level 8, the special did
+nothing and used no charge.
+
+**Why (CONFIRMED in the code):**
+- `portCarDtPlayerSwoop` takes only a target that passes `portDtTargetLive`: alive and its car object drawn
+  (+8 `visible`).
+- At a computer Dark Tooth's first death `carApplyDamage` hides his truck object. In stage 2 only his head on the
+  small car is drawn, so `visible` stays 0 and he is never a target.
+- On level 8 the boss's second stage starts only when every other computer car is gone (`aiCarsCountRemaining`), so
+  nothing was in range: the special was given back (`weaponFireSpecial` case 0xF0, `ammo[0]++`).
+- The player's phase does not matter. The same held for any computer Dark Tooth in stage 2 elsewhere (Survival,
+  custom battles) with nothing else near.
+- A human Dark Tooth in phase 2 (request 118, section 12) keeps his car object drawn, so he was already a target.
+
+**Built (`TM2_PORT_DT_PLAYER`):** `portDtTargetBoss2` accepts a computer car whose car object is hidden when it is:
+- alive (`!dead`, `hp > 0`);
+- of type 0xF0, in his second stage: `aiBossDefeated()` read inside his own selection
+  (`portCarSpecialSelect(portCarKey(slot, 0xF0))`), and the swooping player's selection put back;
+- not cloaked (`weapons.invisible` 0);
+- not parked (request 46's `portCarDtParkMask`).
+
+`portDtTargetOk` (drawn and alive, or that) is the test of the swoop's computer-car loop and of
+`portCarDtPlayerSwoopStep`'s per-update check, so a swoop at him is not cut off at once. The human loop keeps
+`portDtTargetLive`. The aim point stays his car's position (`motion.pos`); in stage 2 his head sits on the car
+(-24). The boss's own head swoop is unchanged.
+
+**Checked:** `check_car_groups.py`:
+- check 14: both swoop functions reach `aiBossDefeated`; the source's target tests and every condition of
+  `portDtTargetBoss2`;
+- check 16: the park mask's users are request 46's plus one request 136 reader.
+
+**Not tested in game.** To test: level 8 as Dark Tooth, the boss in his second stage, the special fired near him.
+The head swoops at him and the charge is used.
