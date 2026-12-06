@@ -1601,6 +1601,15 @@ struct TM2PortSpecialAs portSpecialAs PORT_BSS = {{{{0}}}};
  * gun and burn loops for humans 2.., Twister's tornado sound with bit 4) started as the slot's instance. */
 unsigned char portCarSoundLoops[TM2_PORT_SOUND_SLOTS] PORT_BSS = {0};
 
+/* Request 137: while the port re-runs steps with SOUND_GATE (portRollbackSoundOff), every sound call does nothing
+ * (RB_SOUND; portSoundPlayInstance returns 1 "as if it played"), so nothing sets or clears a portCarSoundLoops bit:
+ * the bits follow what plays, and the next live step's stop finds a loop released in a re-run. */
+#ifdef TM2_PORT_ROLLBACK
+#define PORT_LOOPS_HELD() portRollbackSoundOff()
+#else
+#define PORT_LOOPS_HELD() 0
+#endif
+
 /* ---- a player's Dark Tooth (PC port request 36, docs/DARK_TOOTH_PLAYER.md) ---- */
 /* Defined in every variant after portCarSoundLoops (nothing before it moves); used only with --port-define
  * TM2_PORT_DT_PLAYER (include/semantic/dt_player.h): the port's settings for him (missile interval, special
@@ -4771,7 +4780,8 @@ static void PORT_TEXT portCarSoundOff(void)
         CS.engine[s] = 0;
         CS.flame[s] = 0;
         CS.allow[s] = 0;
-        portCarSoundLoops[s] &= ~TM2_PORT_LOOP_TORNADO;
+        if (!PORT_LOOPS_HELD())
+            portCarSoundLoops[s] &= ~TM2_PORT_LOOP_TORNADO;
     }
     for (t = 0x10; t <= 0xE0; t += 0x10)
         sndListSetMax(SND_LIST(portCarSoundOfType(t)), 1);
@@ -5082,7 +5092,7 @@ void PORT_TEXT portHumanLoopPlay(int snd, int vol, int pan, int pitch, int playe
     if (bit == 0 || (unsigned int)slot >= TM2_PORT_SOUND_SLOTS || soundManagerObject == 0)
         return;
     portHumanLoopList(snd);
-    if (portSoundPlayInstance(snd, vol, pan, pitch, slot + 1))
+    if (portSoundPlayInstance(snd, vol, pan, pitch, slot + 1) && !PORT_LOOPS_HELD())
         portCarSoundLoops[slot] |= bit;
 }
 
@@ -5109,7 +5119,8 @@ void PORT_TEXT portHumanLoopStop(int snd, int player, int slot)
     if (bit == 0 || (unsigned int)slot >= TM2_PORT_SOUND_SLOTS || !(portCarSoundLoops[slot] & bit))
         return;
     soundStopInstance(snd, slot + 1);
-    portCarSoundLoops[slot] &= ~bit;
+    if (!PORT_LOOPS_HELD())
+        portCarSoundLoops[slot] &= ~bit;
 }
 #endif /* !TM2_PORT_HUMANS */
 
@@ -5122,7 +5133,8 @@ void PORT_TEXT portCarTornadoSound(int slot, int vol, int pan)
         return;
     }
     portSoundPlayInstance(SND_TORNADO, vol, pan, 99, slot + 1);
-    portCarSoundLoops[slot] |= TM2_PORT_LOOP_TORNADO;
+    if (!PORT_LOOPS_HELD())
+        portCarSoundLoops[slot] |= TM2_PORT_LOOP_TORNADO;
 }
 
 /* A Twister died (carDestroyed) or its tornado was ended by the port code: retail's soundStop(0x35) stops every
@@ -5135,7 +5147,8 @@ void PORT_TEXT portCarTornadoSoundStop(int slot)
     }
     if (portCarSoundLoops[slot] & TM2_PORT_LOOP_TORNADO)
         soundStopInstance(SND_TORNADO, slot + 1);
-    portCarSoundLoops[slot] &= ~TM2_PORT_LOOP_TORNADO;
+    if (!PORT_LOOPS_HELD())
+        portCarSoundLoops[slot] &= ~TM2_PORT_LOOP_TORNADO;
 }
 #undef CS
 #endif /* TM2_PORT_CAR_SOUND */
@@ -6681,7 +6694,8 @@ static void PORT_TEXT portDropInSlotSound(int s)
     if (loops & TM2_PORT_LOOP_SHARED_GUN)
         soundStopSharedLoop(9, TM2_PORT_SHARED_GUN(s));
 #endif
-    portCarSoundLoops[s] = 0;
+    if (!PORT_LOOPS_HELD())
+        portCarSoundLoops[s] = 0;
 }
 
 /* The object id of a record (human i: TM2_HUMAN_ID(i), AI j: j + 50; carBindHumanSlot / carBindAiSlot). */
@@ -9097,7 +9111,8 @@ void PORT_TEXT portHumanLoopPlay(int snd, int vol, int pan, int pitch, int playe
         if (snd == 9) {
             portHumanLocate(player, &vol, &pan);
             soundStartSharedLoop(9, vol, pan, pitch, TM2_PORT_SHARED_GUN(slot));
-            portCarSoundLoops[slot] |= TM2_PORT_LOOP_SHARED_GUN;
+            if (!PORT_LOOPS_HELD())
+                portCarSoundLoops[slot] |= TM2_PORT_LOOP_SHARED_GUN;
             return;
         }
     }
@@ -9110,7 +9125,7 @@ void PORT_TEXT portHumanLoopPlay(int snd, int vol, int pan, int pitch, int playe
         if (snd == 0 && !portHumanFeedback(player))
             portHumanLocate(player, &vol, &pan);
         portHumanLoopList(snd);
-        if (portSoundPlayInstance(snd, vol, pan, pitch, slot + 1))
+        if (portSoundPlayInstance(snd, vol, pan, pitch, slot + 1) && !PORT_LOOPS_HELD())
             portCarSoundLoops[slot] |= bit;
     }
 #endif
@@ -9140,13 +9155,15 @@ void PORT_TEXT portHumanLoopStop(int snd, int player, int slot)
         return;
     if (snd == 9 && (portCarSoundLoops[slot] & TM2_PORT_LOOP_SHARED_GUN)) {
         soundStopSharedLoop(9, TM2_PORT_SHARED_GUN(slot));
-        portCarSoundLoops[slot] &= ~TM2_PORT_LOOP_SHARED_GUN;
+        if (!PORT_LOOPS_HELD())
+            portCarSoundLoops[slot] &= ~TM2_PORT_LOOP_SHARED_GUN;
     }
 #ifdef TM2_PORT_CAR_SOUND
     on = portLoopBit(snd);
     if (on != 0 && (portCarSoundLoops[slot] & on)) {
         soundStopInstance(snd, slot + 1);
-        portCarSoundLoops[slot] &= ~on;
+        if (!PORT_LOOPS_HELD())
+            portCarSoundLoops[slot] &= ~on;
     }
 #endif
 }

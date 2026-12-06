@@ -3103,3 +3103,43 @@ longer needed. It still costs nothing to keep while testing.
 **Checked:** `tools/check_rollback.py` check 1, the request 106 run. `portDmdMutableList` runs in check_custom's
 LinkMips on PARIS, HKONG and DISH from the disc. Its list equals a Python model of the walk exactly, and it stays
 the same with every pickup holder's count set to 0. Not tested in game.
+
+## 27. Request 137 (2026-12-06): a remote player's gun loop that never stopped
+
+### 27.1 The cause (CONFIRMED in the code)
+
+A player's report from a 4-player match: one remote player's machine gun played on for good after about 2,800
+rollbacks. The port reproduced it with lag and jitter on 3 machines and not without lag.
+
+12 leaves `portCarSoundLoops` out of the snapshot so that its bits say what plays. But the port's loop functions
+wrote the bits next to sound calls that do nothing in a re-run (SOUND_GATE: `RB_SOUND` in the wrappers, and
+`portSoundPlayInstance` returns 1 "as if it played"):
+
+- `portHumanLoopStop` cleared the slot's bit after `soundStopInstance` / `soundStopSharedLoop`. A loop let go in a
+  re-run step lost its bit while its voice played on; every later live step's stop is gated by the bit, so nothing
+  stopped it. This is the bug: turbo (0), gun (9), burn (32) and the remote gun's shared loop (H3).
+- `portHumanLoopPlay` set the bit with nothing playing (harmless: the next stop finds nothing).
+- The same pattern in `portCarTornadoSound` / `portCarTornadoSoundStop` (the tornado bit 0x08), `portDropInSlotSound`
+  (the slot's byte set to 0 after its stops) and `portCarSoundOff`.
+
+Retail's own loop flags (`soundGunLoopActiveP1` and the rest) never had the problem: they are set and cleared inside
+the gated wrappers.
+
+### 27.2 Built: the bits are left alone in a re-run
+
+`PORT_LOOPS_HELD()` is `portRollbackSoundOff()` with `TM2_PORT_ROLLBACK` and 0 without it. Each of the ten writes
+of `portCarSoundLoops` (in the six functions above, the two human loop functions in both their versions) is skipped while it is
+true. The bits then change only when the sound calls run, so a loop let go in a re-run keeps its bit, and the next
+live step that does not hold it stops it. Without SOUND_GATE, or outside a re-run, nothing changes.
+
+**For the port:** `vplus/fixes.c`'s `remote_loops_sweep` can stay as a safety net or be removed.
+
+**Checked:** `tools/check_rollback.py` check 14. In check_custom's LinkMips, with the sound calls stubbed and a
+remote human (`portHumanSide` -1), the human loop stop (gun with the shared loop, turbo, burn) and play (remote gun,
+turbo, burn), the tornado's play and stop and the drop-in's reset run three ways:
+- live (`portResimulating` 0): each sets or clears its bit, and other bits are kept;
+- re-run without SOUND_GATE: the same;
+- re-run with SOUND_GATE: the slot's byte is unchanged.
+
+On request 136's links the check fails in the 9 re-run cases alone (the 18 others pass), so it is not blind.
+Not tested in game.
