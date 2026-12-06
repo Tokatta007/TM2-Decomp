@@ -165,6 +165,11 @@ On a port variant link built with `--port-define TM2_PORT_ROLLBACK` (build_sourc
    car object's +0xA8, without the bit 1 and no call; (c) roundStart's clean dominates humanCarsRestart,
    weaponProjectileUpdate's test dominates weaponProjectileSteer and the function stores 0 at +0x38; (d) the round's
    resets (21.2's table) are called on the round's path and each addresses its pool.
+14. Request 137 (ONLINE_ROLLBACK.md 27), with portHumanLoopStop in the link: the loop functions (the human loop stop and
+   play, the tornado's play and stop, the drop-in's reset) run in check_custom's LinkMips with the sound calls stubbed
+   and a remote human; live and re-running without SOUND_GATE each sets or clears its portCarSoundLoops bit (other
+   bits kept), re-running with SOUND_GATE the slot's byte is unchanged. Request 136's links fail it in the 9 re-run
+   cases alone.
 
 --negative-control on a build without TM2_PORT_ROLLBACK runs checks 1-5, which must fail (the check is not blind).
 A build with one hook removed (e.g. streaksDraw's RB_VIEW_TICK or rtMainLoop's portRollbackStepEffects call) fails
@@ -2274,6 +2279,70 @@ def start_link_run(img):
     return bad
 
 
+LOOP_SLOT = 5           # request 137: the car slot of the runs
+LOOP_STUBS = ('portHumanSide', 'portHumanFeedback', 'portHumanLocate', 'portHumanLoopList', 'portSoundPlayInstance',
+              'portCarSoundStopSlot', 'soundStartPlayerLoop', 'soundStopPlayerLoop', 'soundStartSharedLoop',
+              'soundStopSharedLoop', 'soundStopInstance', 'soundPlay', 'soundStop', 'soundGetTurboLoopP1',
+              'soundGetTurboLoopP2', 'soundGetGunLoopP1', 'soundGetGunLoopP2', 'soundGetLoop32P1', 'soundGetLoop32P2')
+
+
+def loop_bits_run(img):
+    """Request 137 (ONLINE_ROLLBACK.md 27): the loop functions run in check_custom's LinkMips with the sound calls
+    stubbed (a remote human: portHumanSide -1). Live (portResimulating 0), and re-running without SOUND_GATE, each
+    sets or clears its slot's portCarSoundLoops bit; re-running with SOUND_GATE none changes the byte."""
+    from check_custom import LinkMips
+    syms = img.link.symbols
+    if 'portHumanLoopStop' not in img.sizes:
+        return None
+    need = ('portCarSoundLoops', 'portCarSound', 'portResimulating', 'portRollbackOptions', 'soundManagerObject')
+    miss = [n for n in need if n not in syms]
+    if miss:
+        return ['request 137: %s not in the link' % miss]
+    A = {n: syms[n]['address'] for n in need}
+    sl = A['portCarSoundLoops'] + LOOP_SLOT
+    play = (9, 100, 0, 0x1000, 3, LOOP_SLOT)
+    cases = (   # (function, args, feedback, byte before, byte after a live step)
+        ('portHumanLoopStop', (9, 3, LOOP_SLOT), 0, 0x12, 0x00),     # shared gun and gun instance
+        ('portHumanLoopStop', (0, 3, LOOP_SLOT), 0, 0x81, 0x80),     # turbo (another bit kept)
+        ('portHumanLoopStop', (32, 3, LOOP_SLOT), 0, 0x04, 0x00),    # burn
+        ('portHumanLoopPlay', play, 0, 0x00, 0x10),                  # a remote gun: the shared loop
+        ('portHumanLoopPlay', (0,) + play[1:], 1, 0x00, 0x01),       # turbo as the slot's instance
+        ('portHumanLoopPlay', (32,) + play[1:], 1, 0x00, 0x04),      # burn
+        ('portCarTornadoSound', (LOOP_SLOT, 0, 0), 0, 0x00, 0x08),
+        ('portCarTornadoSoundStop', (LOOP_SLOT,), 0, 0x08, 0x00),
+        ('portDropInSlotSound', (LOOP_SLOT,), 0, 0x1F, 0x00))
+    bad = []
+    runs = 0
+    for fn, args, fb, before, live in cases:
+        if fn not in img.sizes:
+            continue
+        for options, resim in ((0x20, 0), (0, 1), (0x20, 1)):
+            stubs = {n: (lambda m: 0) for n in LOOP_STUBS}
+            stubs['portHumanSide'] = lambda m: 0xFFFFFFFF
+            stubs['portHumanFeedback'] = lambda m, fb=fb: fb
+            stubs['portSoundPlayInstance'] = lambda m: 1
+            lm = LinkMips(img, stubs)
+            lm.starts.update({img.sizes[n][0]: n for n in stubs if n in img.sizes})
+            m = lm.m
+            m.wr(A['portRollbackOptions'], 4, options)
+            m.wr(A['portResimulating'], 4, resim)
+            m.wr(A['soundManagerObject'], 4, 0x801E0000)
+            m.wr(A['portCarSound'], 4, 1)                                # live: bit 4 applied
+            for k in range(0, 0x40):
+                m.wr(A['portCarSoundLoops'] + k, 1, 0)
+            m.wr(sl, 1, before)
+            lm.run(fn, args)
+            got = m.rd(sl, 1)
+            want = before if options and resim else live
+            runs += 1
+            if got != want or any(m.rd(A['portCarSoundLoops'] + k, 1) for k in range(0x40) if k != LOOP_SLOT):
+                bad.append('request 137: %s%s options %#x resimulating %d: slot byte %#x -> %#x (want %#x)' % (
+                    fn, args, options, resim, before, got, want))
+    if runs < 3 * 8:
+        bad.append('request 137: only %d runs (a loop function is not in the link)' % runs)
+    return bad
+
+
 def check(img, e0, base, cars, defined=True, humans=False):
     ok = True
     expected = EXPECTED | (set() if humans else EXPECTED_VIEWS)
@@ -2711,6 +2780,13 @@ def main():
     ok = check_request59(img, out, a.regions or rollback_regions.REGIONS) and ok
     proj_n = next((x['entries'] for x in pv.get('arrays') or [] if x.get('name') == 'fxRecords'), 16)
     ok = check_request60(img, out, proj_n) and ok
+    bad = loop_bits_run(img)
+    if bad is not None:
+        print('14. request 137: the loop bits left alone in a re-run (SOUND_GATE), set and cleared live -> %s' % (
+            'FAIL' if bad else 'ok'))
+        for b in bad:
+            print('     ' + b)
+        ok = ok and not bad
     if not humans:      # the gated site must be found with the bit clear (the check is not blind)
         ok = check_views(img, out, a.regions or rollback_regions.REGIONS, humans, bit_clear=True) and ok
     else:               # request 58: this machine's humans, and the INPUT_ALL model clear (not blind)
