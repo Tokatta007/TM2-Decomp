@@ -86,7 +86,8 @@ with:
      PACKET_PORT are in .port_text, reach no rand() and are called exactly by PACKET_CALLERS (portPacketBuffersApplyView
      by portPacketBuffersApply and portPacketBuffersApplySet, portPacketBuffersApply by rtMainLoop and ApplySet,
      ApplySet by nobody: the port's, portPacketBufferCursor by rtMainLoop, twice: view 2's and the mirror's cursor);
-     portPacketBuffersApplyView is the only function that names portPacketBuffers; the source's #else form of
+     portPacketBuffersApplyView is the only function that names portPacketBuffers; request 138: run in LinkMips, the
+     views portPacketViews names share views 1-4's buffers (packet_views_run), none overlapping; the source's #else form of
      RT_PACKET_CURSOR is retail's `((before)->field_8)` and rtMainLoop uses it twice;
    - portFarState is 16 + 8 (N + 1) + 64 (N + 312) bytes for N = TM2_MAX_RENDER_SLOTS (34,392 at retail's 200);
    - TM2_PORT_RENDER_SLOTS (the matrix slot limit L = N - 1): the walker is the C one (renderWalkModel,
@@ -141,7 +142,7 @@ with:
    car's farthest, or the shadow's own farthest); neither: no entry written; the ranges cleared every time.
 18. Request 98 (FAR_LOD.md 14, with TM2_PORT_FAR_LOD and TM2_PORT_FAR_DISTANCE): portFarLodBudgetView in LinkMips
    on made-up render stats: each view's band scale steps up with room, down when 7/8 full, with its holds, between
-   portFarLodNearScale and portFarLodBudget; portFarLodBegin scales a record by it.
+   portFarLodNearScale and portFarLodBudget, the packets against portFarLodBudgetBytes (request 138); portFarLodBegin scales a record by it.
 17. Request 99 (RENDER_ANSWERS.md R9, with TM2_PORT_VISUAL, portVisual bit 9): portVisualMirrorEye / Skip in
    LinkMips on a made-up tilted, turned human car: the mirror's eye on its roof looking back, the car left out of the
    mirror's walk; nothing without the bit or outside car views 2 and 3.
@@ -347,7 +348,7 @@ STORAGE = {'portVisual': 4, 'portCarDtBossMask': 8, 'portSettingsHumanCar': 32, 
            'portModCars': 4096, 'portCarNumbers': 208, 'portCarSel': 2016,
            # request 46 (every variant)
            'portFarLodNearScale': 4, 'portMirrorFar': 4, 'portFarLodNear': 49156, 'portVisualState': 0x82C,
-           'portRenderStats': 0x150,     # the render capacity counter (port_render_stats.h)
+           'portRenderStats': 0x1A0,     # the render capacity counter (port_render_stats.h)
            'portPacketBuffers': PACKET_BUFFER_BYTES,    # request 47 revised: a 4 x buffer per view and parity
            'portFarSprites': 0x22010,   # request 61: the range pass's sprite and beam meshes (struct PortFarSprites)
            'portCarSelLoads': 4 * 0x203C0, 'portCarProfile': 128 * 0xA0,   # requests 71 and 70 (car_numbers.h)
@@ -1326,12 +1327,16 @@ def emit_run(img, scene, disc_loaded, extra=(), precise=0, sym=None):
     if sym and 'portPreciseEmit' in sym:
         m.fill(sym['portPreciseEmit'], (precise & 0xFFFFFFFF).to_bytes(4, 'little'))
     m.fill(EMIT_RING, bytes(4))
+    left = img.link.symbols.get('portRenderStats')      # request 138: left_entries / left_prims (the C emitter's only)
+    left = [(left['address'] + 8, left['address'] + 16)] if left else []
+    for a, _ in left:
+        m.fill(a, bytes(8))
     for r, v in ctrl.items():
         em.gte.wr_ctrl(r, v)
     m.writes.clear()
     em.run('sub_800CDC54', args, stack)
     out = {a: m.mem[a] for a in m.writes
-           if not any(lo <= a < hi for lo, hi in EMIT_ASM_ONLY) and not EMIT_RING <= a < EMIT_RING + 0x10000 * 16}
+           if not any(lo <= a < hi for lo, hi in EMIT_ASM_ONLY + left) and not EMIT_RING <= a < EMIT_RING + 0x10000 * 16}
     n = m.rd(EMIT_RING, 4)
     ring = [tuple(_s32(m.rd(EMIT_RING + 4 + 16 * i + 4 * j, 4)) for j in range(4)) for i in range(min(n, EMIT_RING_MAX))]
     return out, ring, em.steps, m
@@ -1685,6 +1690,16 @@ def check_c_emitter(out, link, sizes, e0, names, defined=True):
                 si, len(diff), ', '.join('%08X asm %s C %s' % (a, oa.get(a), oc.get(a)) for a in diff[:3])))
         if ra or rc:
             bad.append('scene %d: the precise ring written with portPreciseEmit 0' % si)
+        if far:     # request 138: what a full buffer left = what the same scene with room goes on to reach
+            at, ents = sym['portRenderStats'] + 8, scene[2][1]
+            nprims = [mc.rd(mc.rd(ents + 32 * i, 4) + 0x10, 4) for i in range(scene[2][2])]
+            got = (mc.rd(at, 4), mc.rd(at + 4, 4))
+            full = mc.rd(scene[2][0] + 8, 4) > mc.rd(scene[2][0] + 12, 4)
+            k = mc.rd(EMIT_SCRATCH + 0x50, 4)           # the primitive it stopped at, 1-based
+            want = (got[0], sum(nprims[len(nprims) - got[0]:]) - (k - 1)) if got[0] else (0, 0)
+            if got != want or bool(got[0]) > full or got[0] > len(nprims) or ('end' in pl and not got[0]):
+                bad.append('scene %d: left unemitted %s (want %s), buffer full %s' % (si, got, want, full))
+            stats['left'] = max(stats.get('left', 0), got[0])
         if 'portPreciseEmit' not in sym:
             continue
         for f in (4096, 3072):
@@ -3715,6 +3730,48 @@ def check_shadow_ground(out):
     return bad
 
 
+def packet_views_run(out, base):
+    """Request 138 (FAR_DISTANCE.md 8): portPacketBuffersApplyView in LinkMips for every view and parity: portPacketViews
+    0, 3, 4 a buffer each (as before), 1 and 2 the views drawn share views 1-4's, the mirror its own; the game's split
+    screen at least 2; the bytes clamped to the share less 80; the drawn views' buffers never overlap."""
+    from check_rollback import Image
+    img = Image(out)
+    syms = img.link.symbols
+    need = ('portPacketViews', 'portPacketBufferBytes', 'viewSplitScreenMode', 'portFarState', 'portPacketBuffers')
+    if any(n not in syms for n in need):
+        return ['request 138: %s not in the link' % [n for n in need if n not in syms]]
+    a = lambda n: syms[n]['address']
+    bad, one, rec = [], 390400, 0x80A50000
+    for word in (0, 1, 2, 3, 4, -1):
+        for split in (0, 1, 2):
+            for bytes_ in (390320, 1561520, 5000000, 97520, 0):
+                eff = 2 if word == 1 and split else word
+                spans = []
+                for view in range(5):
+                    for par in (0, 1):
+                        lm = LinkMips(img, {})
+                        m = lm.m
+                        for n, v in (('portPacketViews', word), ('portPacketBufferBytes', bytes_), ('viewSplitScreenMode', split)):
+                            m.wr(a(n), 4, v & 0xFFFFFFFF)
+                        for k in range(0, 16, 4):
+                            m.wr(a('portFarState') + k, 4, 0)
+                            m.wr(rec + k, 4, 0x1234)
+                        lm.run('portPacketBuffersApplyView', (rec, view, par))
+                        got = (m.rd(rec + 4, 4), m.rd(rec + 12, 4))
+                        sh = 4 // eff if eff in (1, 2) and view < eff else 1
+                        st = base + (view * 2 + par) * sh * one
+                        want = (st, st + min(bytes_, sh * one - 80)) if bytes_ else (0x1234, 0x1234)
+                        if got != want or m.rd(rec, 4) != 0x1234 or m.rd(rec + 8, 4) != 0x1234:
+                            bad.append('request 138: views %d split %d bytes %d, view %d parity %d: %08X..%08X (want %08X..%08X)'
+                                       % ((word, split, bytes_, view, par) + got + want))
+                        if bytes_ and (view == 4 or view < (eff if eff in (1, 2) else 4)):
+                            spans.append((got[0], got[1] + 80))
+                spans.sort()
+                if any(x[1] > y[0] for x, y in zip(spans, spans[1:])) or (spans and spans[-1][1] > base + PACKET_BUFFER_BYTES):
+                    bad.append('request 138: views %d split %d bytes %d: the buffers overlap' % (word, split, bytes_))
+    return bad[:6]
+
+
 def check_far_lod_budget(out):
     """Check 18 (request 98, FAR_LOD.md 14, TM2_PORT_FAR_LOD with TM2_PORT_FAR_DISTANCE): portFarLodBudgetView in
     LinkMips on made-up render stats (viewGetMode stubbed): with portFarLodNearScale 4 and portFarLodBudget 16 a view
@@ -3724,7 +3781,7 @@ def check_far_lod_budget(out):
     from check_rollback import Image
     img = Image(out)
     sizes, syms = img.sizes, img.link.symbols
-    need = ('portFarLodBudget', 'portFarLodBudgetState', 'portFarLodNearScale', 'portRenderStats', 'portFarLodNear',
+    need = ('portFarLodBudget', 'portFarLodBudgetBytes', 'portFarLodBudgetState', 'portFarLodNearScale', 'portRenderStats', 'portFarLodNear',
             'portFarLod')
     if any(n not in sizes for n in ('portFarLodBudgetView', 'portFarLodBegin', 'portFarLodEnd')) or \
             any(n not in syms for n in need):
@@ -3740,15 +3797,16 @@ def check_far_lod_budget(out):
     st, stats = a('portFarLodBudgetState'), a('portRenderStats')
     for k in range(0, 0x10, 4):
         m.wr(st + k, 4, 0)
-    for k in range(0, 0x150, 4):
+    for k in range(0, 0x1A0, 4):
         m.wr(stats + k, 4, 0)
+    m.wr(a('portFarLodBudgetBytes'), 4, 0)
     m.wr(a('portFarLodNearScale'), 4, 4)
     m.wr(a('portFarLodBudget'), 4, 16)
     m.wr(a('portFarLod'), 4, 0)
 
-    def row(r, meshes, packet, caps=0):
+    def row(r, meshes, packet, caps=0, cap=390320):
         b = stats + 0x10 + 64 * r
-        for off, v in ((0, 1), (0x0C, meshes), (0x14, 2048), (0x18, packet), (0x20, 390320), (0x2C, caps)):
+        for off, v in ((0, 1), (0x0C, meshes), (0x14, 2048), (0x18, packet), (0x20, cap), (0x2C, caps)):
             m.wr(b + off, 4, v)
 
     def view(v=0, md=1):
@@ -3801,6 +3859,18 @@ def check_far_lod_budget(out):
     if got != 10000 * sc * sc or m.rd(rec, 4) != 10000:
         bad.append('portFarLodBegin at scale %d: max %d (want %d), after End %d' % (sc, got, 10000 * sc * sc,
                                                                                     m.rd(rec, 4)))
+    # request 138: the packets against portFarLodBudgetBytes (0 = 390,320; at most the buffer), not the buffer's size
+    for target, cap, packet, want in ((0, 1561520, 341000, 8), (0, 1561520, 342000, 6), (0, 1561520, 195000, 12),
+                                      (0, 1561520, 195300, 8), (800000, 1561520, 690000, 8), (800000, 1561520, 710000, 6),
+                                      (800000, 390320, 342000, 6), (800000, 390320, 195000, 12),
+                                      (0, 97520, 86000, 6), (0, 97520, 48000, 12)):
+        m.wr(st + 4, 1, 8)
+        m.wr(st + 9, 1, 0)
+        m.wr(a('portFarLodBudgetBytes'), 4, target)
+        row(0, 100, packet, cap=cap)
+        got = view()
+        if got != want:
+            bad.append('request 138: target %d, buffer %d, %d bytes: scale 8 -> %d (want %d)' % (target, cap, packet, got, want))
     m.wr(a('portFarLodBudget'), 4, 0)
     if view() != 0 or m.rd(st, 4) != 0:
         bad.append('the budget 0: a scale')
@@ -6352,6 +6422,7 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
                     named.add(next((r[2] for r in rows if r[0] <= p_c < r[0] + r[1]), None))
             if named != {'portPacketBuffersApplyView'}:
                 bad.append('portPacketBuffers named by %s (want portPacketBuffersApplyView only)' % sorted(map(str, named)))
+            bad += packet_views_run(out, s['address'])
         rm = (ROOT / 'src/semantic/rt_main.c').read_text(encoding='utf-8')
         if '#define RT_PACKET_CURSOR(record, before) ((before)->field_8)' not in rm or \
                 rm.count('= RT_PACKET_CURSOR(') != 2 or rm.count('->field_8 = D_80180EE4->field_8') != 0:

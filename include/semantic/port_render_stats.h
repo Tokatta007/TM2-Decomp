@@ -51,13 +51,27 @@ struct TM2PortRenderView {              /* 64 bytes */
     int walk_cursor;    /* +0x3C internal: the packet cursor after the walks */
 };
 
-struct TM2PortRenderStats {             /* 0x150 bytes */
+/* Request 138 (FAR_DISTANCE.md 8): what a full packet buffer cut, per row. Counted by the C emitter
+ * (TM2_PORT_C_EMITTER; the asm counts nothing: all 0). A primitive counts whether or not it would have been culled, so
+ * prims x TM2_RENDER_PRIM_BYTES is at most what the rest wanted. */
+#define TM2_RENDER_PRIM_BYTES 76        /* the largest primitive with its draw-mode packets */
+struct TM2PortRenderLeft {              /* 16 bytes */
+    int entries;        /* +0x00 entries left unemitted this frame, the one it stopped in included; 0 = none cut */
+    int prims;          /* +0x04 their primitives */
+    int entries_max;    /* +0x08 high-water marks since the reset */
+    int prims_max;      /* +0x0C */
+};
+
+struct TM2PortRenderStats {             /* 0x1A0 bytes */
     int reset;          /* +0x00 the port writes non-zero: the next recorded view zeroes every row, then this word */
     int row;            /* +0x04 internal: the row of the view being drawn, -1 = none */
-    int pad[2];         /* +0x08 */
+    int left_entries;   /* +0x08 request 138: of the view being drawn, the draw entries the emitter left when the */
+    int left_prims;     /* +0x0C packet buffer was full, and their primitives (added up over its calls for the view; */
+                        /*       a port that emits a view again puts both at 0 first) */
     struct TM2PortRenderView view[TM2_RENDER_STATS_ROWS];   /* +0x10 */
+    struct TM2PortRenderLeft left[TM2_RENDER_STATS_ROWS];   /* +0x150 (the offsets before it as they were) */
 };
-typedef char tm2_port_render_stats_size[(sizeof(struct TM2PortRenderStats) == 0x150) ? 1 : -1];
+typedef char tm2_port_render_stats_size[(sizeof(struct TM2PortRenderStats) == 0x1A0) ? 1 : -1];
 
 #ifdef TM2_PORT_FAR_DISTANCE
 #ifndef TM2_PORT_VARIANT

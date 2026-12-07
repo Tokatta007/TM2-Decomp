@@ -203,7 +203,7 @@ wiggle is the translation error above (CONFIRMED arithmetic).
 | cap | retail | setting (0 = retail) | storage | how |
 |---|---|---|---|---|
 | meshes per view | 280 (`slti` at 801528EC; `renderMeshList` 8,960 bytes) | `portMeshListCap` (1..2,048) | `portMeshList` 2,048 × 32 bytes | `portFarDistanceMeshListBegin`, right after `renderInitState`: queue pointer ctx+0x20 = `portMeshList`, counter ctx+0x3C = 280 − cap. The walker's `slti …,280` then allows `cap` meshes. `renderScene` subtracts the bias from the final counter. |
-| packet bytes per frame buffer | 0x17CF0 = 97,520 (`rtDoubleBufferInit`), shared by every view of the frame | `portPacketBufferBytes` (≤ 390,320) | `portPacketBuffers[5 views][2 parities]` of 390,400 bytes, 3,904,000 in all (`PORT_PACKET_BUFFER_FACTOR` 4 × retail's 97,600, 80 bytes of slack; `PORT_PACKET_VIEWS` 5: views 1-4 = 0..3, the mirror = `PORT_PACKET_MIRROR` 4. Request 47 revised; 8 × per view pair in request 47, 4 × shared from request 33-1, 8 × shared at first) | `portPacketBuffersApplyView(record, view, parity)` points one frame record's start (+4) and end (+0x0C) at its view's own buffer. `portPacketBuffersApply` at the top of each `rtMainLoop` frame does the six retail records (views 1-2 and the mirror); the port calls `portPacketBuffersApplyView` (or request 47's `portPacketBuffersApplySet(records, 4, 1)`, now a wrapper) for its records of views 3-4. `rtMainLoop` starts view 2's and the mirror's cursor through `portPacketBufferCursor` (its own start; retail's `= view 1's cursor` while the views still share retail's buffer). Setting the bytes back to 0 restores retail's buffers at the next frame. |
+| packet bytes per frame buffer | 0x17CF0 = 97,520 (`rtDoubleBufferInit`), shared by every view of the frame | `portPacketBufferBytes` (≤ 390,320; more with `portPacketViews`, section 8) | `portPacketBuffers[5 views][2 parities]` of 390,400 bytes, 3,904,000 in all (`PORT_PACKET_BUFFER_FACTOR` 4 × retail's 97,600, 80 bytes of slack; `PORT_PACKET_VIEWS` 5: views 1-4 = 0..3, the mirror = `PORT_PACKET_MIRROR` 4. Request 47 revised; 8 × per view pair in request 47, 4 × shared from request 33-1, 8 × shared at first) | `portPacketBuffersApplyView(record, view, parity)` points one frame record's start (+4) and end (+0x0C) at its view's own buffer. `portPacketBuffersApply` at the top of each `rtMainLoop` frame does the six retail records (views 1-2 and the mirror); the port calls `portPacketBuffersApplyView` (or request 47's `portPacketBuffersApplySet(records, 4, 1)`, now a wrapper) for its records of views 3-4. `rtMainLoop` starts view 2's and the mirror's cursor through `portPacketBufferCursor` (its own start; retail's `= view 1's cursor` while the views still share retail's buffer). Setting the bytes back to 0 restores retail's buffers at the next frame. |
 | matrix slots per view | 200 (`renderScene` `*count < 200`; slot 200 is one past the arrays, `RETAIL_BUGS.md` 13), 198 for a transform node's own slot (walker `slti 198`, 80152C18) | `--port-define TM2_PORT_RENDER_SLOTS=N` (build time, 201..2,048; bare = 400) | the five slot arrays (`render_slots.h`) with N + 1 slots each, in `.port_bss` (tsv group `renderslots+`) | the variant links the walker's C form with the limit N − 2; `renderScene` counts to N. Section "Matrix slots" below. |
 | the emitter's end check | – | – | – | **Already reads the record's end** (CONFIRMED): `lw $17,12($4)` 800CDC94 → ctx+0x3C, tested before each primitive (`sltu` at 800CDF1C). `fxSpritesDraw`, `fxImpactParticlesDraw`, `streaksDraw`, `weaponArcsDraw` and `fxDebrisDraw` also test the record's +0x0C. Nothing to change. |
 
@@ -419,3 +419,61 @@ across, with 1, 2 and 4 views:
 - **Not runtime-tested.** The range pass is checked by reading (the emitter's use of the slot, the key and the
   shift) and, since request 61, by running its compiled code in check 7's interpreter with the emitter as a stub. So are the mesh cap's counter bias (that no other code reads
   ctx+0x3C during the walks) and the packet-buffer switch.
+
+## 8. Request 138 (2026-12-07): more packet room per view, the far-LOD budget's own target
+
+**Why.** A player's report: Cyburbia's sky grey for a frame now and then (1 player, 15 computer cars, Farthest). Such
+a frame filled the view's 390,320 bytes; the emitter stops there, so what was walked last (the sky, the objects) was
+cut. The budget (FAR_LOD.md 14.2) steps down only on the next frame.
+
+### 8.1 Where the room comes from
+
+- **(a) The views share the buffers: built.** No new RAM, up to 4 x for one view.
+- **(b) A bigger factor: no.** The port's configuration ends at about 0x80996000, 2.4 MB below 0x80C00000 (before the
+  port's own units). Factor 8 needs 3.9 MB more.
+- **(c) One parity instead of two: no.** The game would not mind, but the port's redraws between steps build their
+  packets in the other parity's buffer while this step's list is still to be drawn.
+
+### 8.2 Built: `portPacketViews` (`.port_bss`, every variant; acts with `TM2_PORT_FAR_DISTANCE`)
+
+The number of views drawn, the mirror not counted. `portPacketBuffersApplyView` reads it each frame.
+
+| `portPacketViews` | each view and parity | the most `portPacketBufferBytes` |
+|---|---|---|
+| 1 | 4 buffers in a row | 1,561,520 |
+| 2 | 2 buffers in a row | 780,720 |
+| 0, 3, 4, others | its own buffer, as before | 390,320 |
+
+- The mirror always keeps its own buffer (at most 390,320).
+- A larger `portPacketBufferBytes` is clamped to the view's share, so the port can leave it at 1,561,520.
+- `viewSplitScreenMode` non-zero counts as at least 2 views. The C can't see the port's views 3-4: **with 3 or 4 views
+  the word must be 0, 3 or 4**, or views 3-4 would be written over.
+- Set it where the port decides the number of views, before the top of the frame. A change between frames is safe when
+  each frame's lists are drawn before the next frame is built, as the port's are.
+- `portPacketBuffers` stays 3,904,000 bytes.
+
+### 8.3 Built: `portFarLodBudgetBytes` (`.port_bss`, every variant)
+
+The packet bytes the budget measures against: down past 7/8 of them, up under half. 0 = 390,320
+(`TM2_FAR_LOD_BUDGET_BYTES`); never more than the view's buffer. A view that fills its buffer still steps down, and the mesh
+queue's steps are as before. At a buffer of 390,320 or less nothing changes.
+
+### 8.4 Built: what was cut, in `portRenderStats`
+
+With the C emitter (`TM2_PORT_C_EMITTER`). The block grows from 0x150 to 0x1A0 bytes; every older offset is the same.
+
+- **Per row, +0x150 + 16 x row:** `entries` (draw entries left this frame, the one it stopped in included), `prims`
+  (their primitives), then the high-water mark of each. A culled primitive counts too, so `prims` x 76 bytes is at
+  most what the rest wanted.
+- **While a view is drawn, +0x08 / +0x0C:** the running sums, over every emitter call of the view. A port that emits a
+  view a second time puts both at 0 first; otherwise both passes are counted.
+
+### 8.5 Checked
+
+`tools/check_custom.py`, on the compiled code:
+- **check 6:** `portPacketBuffersApplyView` for every view, parity, split mode and several sizes: the place, the clamp,
+  and no two drawn views overlapping;
+- **check 8:** the emitter's bytes are still the asm's, and on a full buffer the counts match the scene's meshes;
+- **check 18:** the budget's steps with targets below, at and above the buffer's size.
+
+Not tested in game.

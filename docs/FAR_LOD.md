@@ -603,6 +603,7 @@ every 25-unit cell with its 8 beams, as near the car, at every distance.
   `portRenderStats` (rows: views 0..3, the mirror).
   - **Down** one step at once when that frame used more than 7/8 of the mesh queue or of the packet buffer (or
     reached either). Then it holds `TM2_FAR_LOD_BUDGET_DOWN` (240) views before going up again.
+  - **Request 138:** the packet bytes are measured against `portFarLodBudgetBytes`, not the buffer (FAR_DISTANCE.md 8.3).
   - **Up** one step when both were under half and the hold has passed: `TM2_FAR_LOD_BUDGET_UP` (8) views after a
     step up.
   - **Steps:** 2, 3, 4, 6, 8, 12, 16, between `portFarLodNearScale` (the floor) and `portFarLodBudget`.

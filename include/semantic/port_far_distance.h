@@ -10,7 +10,10 @@
  *                          also turns on the GTE range pass and the effect culls/sort
  *   portMeshListCap        meshes queued per view (retail 280; at most 2048)
  *   portPacketBufferBytes  packet bytes per frame buffer (retail 0x17CF0; at most 390,320 since request 47
- *                          revised: a buffer of its own for every view, views 1-4 and the mirror, and parity)
+ *                          revised: a buffer of its own for every view, views 1-4 and the mirror, and parity;
+ *                          request 138: at most 1,561,520 with portPacketViews 1, 780,720 with 2)
+ *   portPacketViews        request 138: the views drawn (not the mirror): 1 or 2 = they share the buffers of views
+ *                          1-4 (4 or 2 each); 0, 3 and 4 = a buffer each
  *   portMirrorFar          the rear-view mirror's far distance, world units (1..32767; retail 500 for the
  *                          level, 1000 for the objects; request 46 item 9)
  * The functions are in .port_text (port_variant_arrays.c). */

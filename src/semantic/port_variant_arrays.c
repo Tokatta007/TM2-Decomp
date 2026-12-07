@@ -196,6 +196,7 @@ extern int portFarLodNearScale;
 extern struct PortFarLodNear portFarLodNear;
 extern int portFarLodBudget;                            /* request 98 */
 extern struct TM2PortFarLodBudget portFarLodBudgetState;
+extern int portFarLodBudgetBytes;                       /* request 138 */
 extern int viewGetMode(int view);
 
 #ifdef TM2_PORT_FAR_LOD
@@ -652,7 +653,7 @@ int PORT_TEXT portFarLodBudgetView(int view)
 {
     struct TM2PortFarLodBudget *b = &portFarLodBudgetState;
     struct TM2PortRenderView *r;
-    int row, lo, hi, s, full, room;
+    int row, lo, hi, s, full, room, bytes;
 
     b->current = 0;
     if (portFarLodBudget <= 1)
@@ -672,9 +673,13 @@ int PORT_TEXT portFarLodBudgetView(int view)
     }
     r = &portRenderStats.view[row];
     if (r->frames > 0 && r->mesh_cap > 0 && r->packet_cap > 0) {
+        /* request 138: the packets against the budget's own target, so a bigger buffer is room to spare */
+        bytes = portFarLodBudgetBytes > 0 ? portFarLodBudgetBytes : TM2_FAR_LOD_BUDGET_BYTES;
+        if (bytes > r->packet_cap)
+            bytes = r->packet_cap;
         full = (r->caps & (TM2_RENDER_CAP_MESHES | TM2_RENDER_CAP_PACKETS)) != 0 ||
-               r->meshes > r->mesh_cap - (r->mesh_cap >> 3) || r->packet > r->packet_cap - (r->packet_cap >> 3);
-        room = r->meshes < (r->mesh_cap >> 1) && r->packet < (r->packet_cap >> 1);
+               r->meshes > r->mesh_cap - (r->mesh_cap >> 3) || r->packet > bytes - (bytes >> 3);
+        room = r->meshes < (r->mesh_cap >> 1) && r->packet < (bytes >> 1);
         if (full && s > lo) {
             s = portFarLodBudgetStep(s, 0);
             if (s < lo)
@@ -1256,15 +1261,21 @@ int PORT_TEXT portFarDistanceDebrisFits(int *tr)
 /* One frame record (0x80 bytes) of view `view` (0..3 = views 1-4, PORT_PACKET_MIRROR 4 = the
  * rear-view mirror) and frame parity `parity` (0 / 1: the record's place in its view's pair) at
  * that view's own buffer portPacketBuffers[view][parity] with portPacketBufferBytes (at most
- * 390,320), or back at retail's buffers (renderPacketBuffer0/1 by parity, 0x17CF0 bytes) once it
+ * 390,320; request 138: more with portPacketViews), or back at retail's buffers (renderPacketBuffer0/1 by parity, 0x17CF0 bytes) once it
  * is 0 again. At 0 from the start it writes nothing. It writes the record's start (+4) and end
  * (+0x0C), not its cursor (+8): the frame being drawn by the GPU keeps its packets where they
  * are, only the next frame's cursor moves. Another view number does nothing. Request 47 revised:
- * the port calls it for its own records (views 3-4, view 2 / 3 here) at the top of each frame. */
+ * the port calls it for its own records (views 3-4, view 2 / 3 here) at the top of each frame.
+ * Request 138 (FAR_DISTANCE.md 8): with portPacketViews 1 or 2 the views drawn share the eight buffers of views 1-4:
+ * four (1 view) or two (2 views) in a row for each view and parity; the mirror keeps its own. The game's split screen
+ * is at least 2 views whatever the word says. A view the word leaves out (view 2's records with 1 view) keeps its own
+ * place, which the sharing views write over: it must not be drawn. */
+extern int portPacketViews;
+extern int viewSplitScreenMode;
 void PORT_TEXT portPacketBuffersApplyView(unsigned char *record, int view, int parity)
 {
     unsigned char *start, *end;
-    int bytes, bit;
+    int bytes, bit, views, share;
 
     if (view < 0 || view >= PORT_PACKET_VIEWS)
         return;
@@ -1273,10 +1284,14 @@ void PORT_TEXT portPacketBuffersApplyView(unsigned char *record, int view, int p
     bytes = portPacketBufferBytes;
     if (bytes <= 0 && (portFarState.packetSet & bit) == 0)
         return;
-    if (bytes > PORT_PACKET_BUFFER_BYTES - 80)
-        bytes = PORT_PACKET_BUFFER_BYTES - 80;
+    views = portPacketViews;
+    if (views == 1 && viewSplitScreenMode != 0)
+        views = 2;
+    share = (views == 1 || views == 2) && view < views ? 4 / views : 1;
+    if (bytes > share * PORT_PACKET_BUFFER_BYTES - 80)
+        bytes = share * PORT_PACKET_BUFFER_BYTES - 80;
     if (bytes > 0) {
-        start = (unsigned char *)portPacketBuffers[view][parity];
+        start = (unsigned char *)portPacketBuffers + (view * 2 + parity) * share * PORT_PACKET_BUFFER_BYTES;
         end = start + (bytes & ~3);
         portFarState.packetSet |= bit;
     } else {
@@ -1348,11 +1363,13 @@ void PORT_TEXT portRenderStatsWalked(void *db, int view)
 
     if (portRenderStats.reset) {
         w = (int *)portRenderStats.view;
-        for (i = 0; i < (int)(sizeof(portRenderStats.view) / sizeof(int)); i++)
+        for (i = 0; i < (int)((sizeof(portRenderStats.view) + sizeof(portRenderStats.left)) / sizeof(int)); i++)
             w[i] = 0;
         portRenderStats.reset = 0;
     }
     portRenderStats.row = -1;
+    portRenderStats.left_entries = 0;   /* request 138: the emitter adds to these when the buffer is full */
+    portRenderStats.left_prims = 0;
     if (viewGetMode(view) == 4)
         i = TM2_RENDER_STATS_MIRROR;
     else if (view >= 0 && view < TM2_RENDER_STATS_VIEWS)
@@ -1390,12 +1407,22 @@ void PORT_TEXT portRenderStatsWalked(void *db, int view)
 void PORT_TEXT portRenderStatsDrawn(void *db)
 {
     struct TM2PortRenderView *r;
+    struct TM2PortRenderLeft *l;
     int start, cursor, end, n;
 
     if (portRenderStats.row < 0)
         return;
     r = &portRenderStats.view[portRenderStats.row];
+    l = &portRenderStats.left[portRenderStats.row];
     portRenderStats.row = -1;
+    n = portRenderStats.left_entries;
+    l->entries = n;
+    if (n > l->entries_max)
+        l->entries_max = n;
+    n = portRenderStats.left_prims;
+    l->prims = n;
+    if (n > l->prims_max)
+        l->prims_max = n;
     start = *(int *)((unsigned char *)db + 4);
     cursor = *(int *)((unsigned char *)db + 8);
     end = *(int *)((unsigned char *)db + 12);
@@ -14965,6 +14992,10 @@ struct TM2PortSteadyShadow portSteadyShadow PORT_BSS = {{0}};
 /* request 98 (port_far_lod.h): the per-view budget of the far-LOD band scale; every variant, drawing only */
 int portFarLodBudget PORT_BSS = 0;
 struct TM2PortFarLodBudget portFarLodBudgetState PORT_BSS = {0};
+/* request 138 (FAR_DISTANCE.md 8): the views that share the packet buffers, and the far-LOD budget's packet target;
+ * every variant, the port's, drawing only */
+int portPacketViews PORT_BSS = 0;
+int portFarLodBudgetBytes PORT_BSS = 0;
 /* request 102 item 3 (port_balance.h): bit 30's last explosion sound; every variant, match state */
 int portBalanceBoom[4] PORT_BSS = {0};
 /* request 114 (port_mod_arena.h, MOD_ARENAS.md): a mod arena's health spot and warp exits; every variant, written
