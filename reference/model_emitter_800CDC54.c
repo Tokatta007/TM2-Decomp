@@ -486,6 +486,24 @@ static int PE_TEXT portPreciseFacing(s16 *r, s32 *tr, s32 *key, s32 slot, u8 *p0
     z = c[0] * n[0] + c[1] * n[1] + c[2] * n[2];
     return (z >= 0) == (flip == 0);
 }
+
+#ifdef TM2_PORT_FAR_DISTANCE
+/* Request 138 (port_render_stats.h left_entries / left_prims, words 2 and 3): the packet buffer is full at entry e with
+ * `prims` of its primitives to go and `more` entries after it: what is left, added to the view's. (The block read as
+ * an array, as portPreciseEmit is.) */
+extern s32 portRenderStats[];
+static void PE_TEXT portRenderLeftAdd(DrawEntry *e, s32 more, s32 prims)
+{
+    s32 n = more + 1;
+
+    while (more-- > 0) {
+        e++;
+        prims += e->mesh->nprims;
+    }
+    portRenderStats[2] += n;
+    portRenderStats[3] += prims;
+}
+#endif
 #endif /* TM2_PORT_C_EMITTER */
 
 /* @800CDC54: model primitive emitter. For each 32-byte draw entry: load the
@@ -608,8 +626,12 @@ void __attribute__((section(".text_800CDC54"))) sub_800CDC54(DrawCtx *ctx, DrawE
             if (nprims == n)
                 break;
             S->counter = n + 1;
-            if (S->end < (u32)cur)
+            if (S->end < (u32)cur) {
+#if defined(TM2_PORT_C_EMITTER) && defined(TM2_PORT_FAR_DISTANCE)
+                portRenderLeftAdd(e, count, nprims - n);
+#endif
                 goto done;
+            }
             xy = cur + 8;
             ctl = W32(prim, 12);
             type = (ctl >> 16) & 7;

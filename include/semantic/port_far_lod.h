@@ -17,6 +17,7 @@
  * define; port_variant_arrays.c includes this header for it). */
 #define TM2_FAR_LOD_BUDGET_UP 8         /* views of a row after a step up before the next */
 #define TM2_FAR_LOD_BUDGET_DOWN 240     /* and after a step down */
+#define TM2_FAR_LOD_BUDGET_BYTES 390320 /* request 138: portFarLodBudgetBytes 0 (one packet buffer) */
 #define TM2_FAR_LOD_BUDGET_ROWS 5       /* portRenderStats' rows: views 0..3, the mirror */
 struct TM2PortFarLodBudget {            /* 0x10 bytes */
     int current;                        /* +0x00 the scale of the view being walked (0: the budget not in force) */
@@ -42,7 +43,11 @@ extern int portFarLodNearScale;
  * 16 draws the finest records out to 16 times their band (Holland: the fences' rails at every distance). Read live;
  * drawing only. */
 #pragma tm2_absolute portFarLodBudget
+#pragma tm2_absolute portFarLodBudgetBytes
 #pragma tm2_absolute portFarLodBudgetState
+/* Request 138: the packet bytes a view the budget aims at (the 7/8 and the half are of these, not of the buffer's
+ * size); 0 = TM2_FAR_LOD_BUDGET_BYTES; never more than the view's buffer. */
+extern int portFarLodBudgetBytes;
 extern int portFarLodBudget;
 extern struct TM2PortFarLodBudget portFarLodBudgetState;
 #ifdef TM2_PORT_FAR_DISTANCE

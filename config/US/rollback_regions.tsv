@@ -263,5 +263,7 @@ portCameraWallWork	symbol	0x1000	no	no	request 89: the camera wall's pending nod
 portSteadyShadow	symbol	0x630	no	no	request 92: portVisual bit 7's saved shadow matrices, filled and emptied within each renderScene (the step's matrices are back before anything else reads them): drawing, read by no step
 portFarLodBudget	symbol	4	no	no	request 98: the port's far-LOD budget setting (each machine's drawing)
 portFarLodBudgetState	symbol	0x10	no	no	request 98: the far-LOD budget's per-view scales (drawing, read by no step)
+portPacketViews	symbol	4	no	no	request 138: the views that share the packet buffers (each machine's drawing)
+portFarLodBudgetBytes	symbol	4	no	no	request 138: the far-LOD budget's packet target (each machine's drawing)
 portStackGuard	symbol	16	no	no	request 89: below the stack, written only by an overflow (the port's guard)
 portStack	symbol	0x10000	no	no	request 89: the stack (crt0's sp is its end): never copied, never hashed, as the stack below 0x80200000 before; each step writes before it reads (request 86: the scrub, when on, fills below its frame)
