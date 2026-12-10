@@ -1624,7 +1624,8 @@ VACANT_REVIEWED = {
     ('screen_card_draw.c', 'weaponSlamFindTarget'): ('inert', _FAR),
     ('target_actor_update.c', 'targetActorsUpdate'): ('inert', _FAR),
     ('track_vehicle_ground.c', 'trackVehicleGround'): ('inert', _FAR),
-    ('weapon_leap_homing_init.cpp', 'weaponHomingLeapInit'): ('inert', _FAR),
+    ('weapon_leap_homing_init.cpp', 'weaponHomingLeapInit'): ('gate', 'never a leap target (request 139 item 2: nor a '
+                                                                   'player with HP 0 or destroyed)'),
     ('weapon_ricochet.c', 'weaponRicochetUpdate'): ('inert', 'invisible dummy and dead: skipped'),
     ('weapon_slam_swing.c', 'projectileHitTest'): ('inert', 'invisible dummy and dead: skipped'),
     ('weapon_slot_scan.c', 'weaponLightningScan'): ('inert', _FAR),

@@ -5788,10 +5788,14 @@ def check_team_locks(out):
     leap stays inactive, the taser's arc has no target and nobody spins). portTeamMates on its own: equal nonzero
     teams only, slots out of range 0 (the table's size from the link: 15 or 64 slots). portTeamNearestFoe (the player
     at aiCarTargets -1) and aiGetTargetCar at -1: the nearest player (|dx| + |dy|) not of the car's team; every
-    player a teammate: retail's humanCarNearest; a target >= 0: its computer car as retail."""
+    player a teammate: retail's humanCarNearest; a target >= 0: its computer car as retail.
+    Request 139 item 2: with TM2_PORT_HUMANS the leap passes a player out of play (HP 0 or state.dead) as the computer
+    cars' loop passes a dead one; without it retail's pick (the dead player)."""
     from check_rollback import Image
     img = Image(out)
     syms = img.link.symbols
+    pv = json.loads((out / 'report.json').read_text(encoding='utf-8')).get('port_variant') or {}
+    humans = 'TM2_PORT_HUMANS' in {d.split('=')[0] for d in pv.get('port_defines') or []}
     need = ('portTeamMates', 'portCarTeam', 'weaponHomingLeapInit', 'weaponTaserTarget', 'weaponTaserVictim',
             'weaponArcs')
     miss = [n for n in need if n not in syms]
@@ -5835,6 +5839,7 @@ def check_team_locks(out):
             if kind == 'h':
                 m.wr(rec + 0, 2, i)
                 m.wr(rec + 4, 2, slot)
+                m.wr(rec + 0x1F0, 4, 50)        # stats.hp (request 139: a player at 0 is out of play)
             else:
                 m.wr(rec + 4, 2, i)
                 m.wr(rec + 6, 2, slot)
@@ -5894,6 +5899,23 @@ def check_team_locks(out):
             if got != exp:
                 bad.append('taser from %s%d, teams %s: victim %08X id %d spins %d (want %08X %d %d)' % (
                     firer[0], firer[1], tbl, got[0], got[1], got[2], exp[0], exp[1], exp[2]))
+    # request 139 item 2: player 0 (x 800, the nearest to computer car 0) out of play: HP 0, or destroyed (state.dead
+    # +0x9C) with HP left; with TM2_PORT_HUMANS the leap takes computer car 1 (x 1200), without it retail's player 0
+    no_teams = dict.fromkeys((0, 1, 10, 11, 12), 0)
+    for what, off, size, val in (('HP 0', 0x1F0, 4, 0), ('HP -5', 0x1F0, 4, 0xFFFFFFFB), ('destroyed', 0x9C, 1, 1)):
+        lm = setup(1, no_teams)
+        m = lm.m
+        line = cars(1)
+        m.wr(line[0][2] + off, size, val)
+        m.wr(leap, 1, 0)
+        log.clear()
+        lm.run('weaponHomingLeapInit', (line[2][2], 0), steps=400000)
+        runs += 1
+        pick = line[3] if humans else line[0]
+        got = (m.rd(leap, 1), m.rd(leap + 0x34, 4))
+        if got != (1, pick[2] + pick[7]):
+            bad.append('leap from a0, player 0 %s: active %d target %08X (want 1 %08X: %s)' % (
+                what, got[0], got[1], pick[2] + pick[7], 'computer car 1' if humans else 'player 0, as retail'))
     nslots = min(a_ for a_ in (s['address'] for s in syms.values()) if a_ > team) - team   # the table's room
     nslots = 64 if nslots >= 64 else 15        # TM2_MAX_CAR_SLOTS: 2 x 32 with TM2_PORT_CARS, retail's 15 (+ alignment)
     lm = setup(1, dict.fromkeys((0, 1, 10, 11, 12), 0))
@@ -5951,8 +5973,9 @@ def check_team_locks(out):
                         k, target, tbl, got, m.rd(flag, 1), want_rec, want_flag))
     good = not bad
     print('32. request 123: the team locks (%d runs): Grasshopper\'s leap and Outlaw\'s taser pick the nearest car of '
-          'another team in reach (every team 0: retail\'s nearest; no foe: no lock); portTeamMates -> %s' % (
-              runs, 'ok' if good else 'FAIL'))
+          'another team in reach (every team 0: retail\'s nearest; no foe: no lock); portTeamMates; request 139: a '
+          'player out of play %s -> %s' % (runs, 'passed (TM2_PORT_HUMANS)' if humans else 'picked (retail)',
+                                           'ok' if good else 'FAIL'))
     for b in bad[:12]:
         print('     ' + b)
     return good

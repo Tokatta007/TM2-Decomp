@@ -8710,6 +8710,7 @@ int PORT_TEXT portCarUnloadGroup(int group)
             portBalanceCars[s].guns_refused = 0;
             portBalanceJam[s].stops = 0;         /* request 91: no jam count or way round for the next car */
             portBalanceJam[s].avoid_until = 0;
+            portBalanceHop[s] = 0;               /* request 139 */
         }
     while (carWorldObjectCount > 0 && portCarGroups.slot_group[carWorldObjectCount - 1] == TM2_PORT_SLOT_FREE)
         carWorldObjectCount--;
@@ -10325,6 +10326,12 @@ static int PORT_TEXT balLeaping(int slot, int type)
     return r;
 }
 
+/* Request 139: 1 while the car in `slot` is in her special's air time or the grace after it (portBalanceHop). */
+static int PORT_TEXT balHopping(int slot)
+{
+    return (unsigned int)slot < TM2_MAX_CAR_SLOTS && portBalanceHop[slot] != 0;
+}
+
 /* The live mines of car `id` (object id), and its oldest one's record in *oldest (-1 for none). */
 static int PORT_TEXT balMines(int id, int *oldest)
 {
@@ -10370,6 +10377,7 @@ void PORT_TEXT portBalanceLatch(void)
         portBalanceCars[i].guns_refused = 0;
         portBalanceJam[i].stops = 0;        /* request 91 item 3 */
         portBalanceJam[i].avoid_until = 0;
+        portBalanceHop[i] = 0;              /* request 139: no air time carried into the round */
     }
     portBalanceGunObjects = 0;
     for (i = 0; i < 4; i++)
@@ -10564,8 +10572,9 @@ int PORT_TEXT portBalanceNoMount(int slot, int type)
 }
 
 /* carContactRespond, the car-to-car branch: the ram damage d that `car` takes from the car in slot `other`. None for
- * a Twister whose tornado runs (bit 6) or a leaping Grasshopper (bit 7); else x1.2 when Hammerhead dealt it (bit 3),
- * x1.1 when Axel (bit 4) or Minion (bit 5) did (by car type), rounded to nearest. */
+ * a Twister whose tornado runs (bit 6) or a Grasshopper in her special (bit 7: leaping, or since request 139 from
+ * the fire until half a second after she lands, portBalanceHop); else x1.2 when Hammerhead dealt it (bit 3), x1.1 when Axel (bit 4) or
+ * Minion (bit 5) did (by car type), rounded to nearest. */
 int PORT_TEXT portBalanceRam(void *car, int human, int other, int d)
 {
     unsigned char h;
@@ -10577,7 +10586,8 @@ int PORT_TEXT portBalanceRam(void *car, int human, int other, int d)
     type = balType(car, human);
     if (BAL(TM2_BAL_TWISTER) && type == TM2_BAL_TWISTER_TYPE && balTornadoRuns(car, human))
         return 0;
-    if (BAL(TM2_BAL_GRASSHOPPER) && balLeaping(balSlot(car, human), type))
+    if (BAL(TM2_BAL_GRASSHOPPER) && type == TM2_BAL_GRASSHOPPER_TYPE
+        && (balLeaping(balSlot(car, human), type) || balHopping(balSlot(car, human))))
         return 0;
     if (other < 0)
         return d;
@@ -10702,6 +10712,39 @@ static int PORT_TEXT balLeapTouchesTarget(void)
     if (other == 0)
         return 0;
     return (oh ? BAL_H(other)->motion.pos : BAL_A(other)->motion.pos) == BAL_LEAP_TARGET;
+}
+
+/* weaponFireSpecial 0x60 (bit 7, request 139, BALANCE.md 32), after carSpinOut(kind 7) and weaponHomingLeapInit:
+ * her special's air time begins, the leap's and the hop's alike (a leap with no target near is the hop alone). */
+void PORT_TEXT portBalanceHopFire(void *car, int human)
+{
+    int slot;
+
+    if (!BAL(TM2_BAL_GRASSHOPPER))
+        return;
+    slot = balSlot(car, human);
+    if ((unsigned int)slot < TM2_MAX_CAR_SLOTS)
+        portBalanceHop[slot] = TM2_BAL_HOP_AIR;
+}
+
+/* carWheelsUpdate (bit 7, request 139), every frame no wheel of the car is in the air (state +0x0B clear: cars.h
+ * wheel_in_air, car_wheels.c's any_touch): her air time ends, unless her leap still flies (it moves her, and she
+ * may still fall after it), and the grace starts: TM2_BAL_HOP_GRACE 60ths of a second, counted down by the step's
+ * ticks on the frames after, on the ground (in the air again it waits). The latch and a car's unload clear it, the
+ * next fire starts it again. */
+void PORT_TEXT portBalanceHopLanded(void *car, int human)
+{
+    int slot = balSlot(car, human), left;
+
+    if ((unsigned int)slot >= TM2_MAX_CAR_SLOTS || portBalanceHop[slot] == 0)
+        return;
+    if (portBalanceHop[slot] == TM2_BAL_HOP_AIR) {
+        if (!balLeaping(slot, balType(car, human)))
+            portBalanceHop[slot] = TM2_BAL_HOP_GRACE;
+        return;
+    }
+    left = portBalanceHop[slot] - timerGetFrameTicks();
+    portBalanceHop[slot] = left > 0 ? left : 0;
 }
 
 /* weaponHomingLeapUpdate (bit 25; bit 7 until request 88): 1 when her contact is with the leap's target (touching
@@ -14998,6 +15041,9 @@ int portPacketViews PORT_BSS = 0;
 int portFarLodBudgetBytes PORT_BSS = 0;
 /* request 102 item 3 (port_balance.h): bit 30's last explosion sound; every variant, match state */
 int portBalanceBoom[4] PORT_BSS = {0};
+/* request 139 (port_balance.h, BALANCE.md 32): per car slot, bit 7's Grasshopper special air time; every variant,
+ * match state */
+unsigned char portBalanceHop[TM2_MAX_CAR_SLOTS] PORT_BSS = {0};
 /* request 114 (port_mod_arena.h, MOD_ARENAS.md): a mod arena's health spot and warp exits; every variant, written
    by the port at arena load, 0 = retail */
 TM2PortArenaRules portArenaRules PORT_BSS = {0};

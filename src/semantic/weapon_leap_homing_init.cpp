@@ -50,6 +50,9 @@ int ratan2(int, int);
 #include "semantic/world.h"
 }
 #include "semantic/port_team_locks.h"   /* request 123 item 3: no teammate in a team game */
+#ifdef TM2_PORT_HUMANS
+#include "semantic/port_humans.h"   /* request 139 item 2: no player out of play (TM2_HUMAN_SKIP_VACANT) */
+#endif
 
 /* Storage is defined by round_reset.c (weaponTornadoState spans 80184DC0..80184E10). */
 extern TM2HomingState homingLeapState;
@@ -100,6 +103,12 @@ extern "C" void __attribute__((section(".text_8010EF44"))) weaponHomingLeapInit(
     homingLeapState.velocity[2] = 0;
 
     for (i = 0; i < player_count; i++) {
+#ifdef TM2_PORT_HUMANS
+        /* request 139 item 2: as the computer cars' loop below, no player out of play: HP 0, destroyed (a wreck
+         * waiting to respawn), or a vacant record (with the hand-over; nothing otherwise) */
+        TM2_HUMAN_SKIP_VACANT(i);
+        if (humanCarGet(i)->stats.hp <= 0 || humanCarGet(i)->state.dead) continue;
+#endif
         target = humanCarObject(i);
         distance = DISTANCE(motion, target);
         dx = target->position.x - motion->position.x;

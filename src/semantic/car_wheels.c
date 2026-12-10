@@ -24,7 +24,7 @@
 #include "semantic/port_hazards.h"   /* request 38 (ARENA_SWITCHES.md) */
 #endif
 #if defined(TM2_PORT_HAZARDS) || defined(TM2_PORT_BALANCE)
-#include "semantic/port_balance.h"   /* requests 101, 131 (BALANCE.md 22, 28) */
+#include "semantic/port_balance.h"   /* requests 101, 131, 139 (BALANCE.md 22, 28, 32) */
 #endif
 
 #define HREC(p) ((struct TM2HumanRecord *)(p))
@@ -203,6 +203,11 @@ void __attribute__((section(".text_800EC994"))) carWheelsUpdate(car, human)
     }
     if (s->any_touch)
         carBodySpinClear(m);
+#ifdef TM2_PORT_BALANCE
+    else
+        portBalanceHopLanded(car, human);   /* request 139 (bit 7): all four wheels down: her special's air time over,
+                                               then half a second's grace */
+#endif
     c->surface = -1;
 
     found = 0;

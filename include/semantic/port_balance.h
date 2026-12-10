@@ -15,6 +15,9 @@
  *   portBalanceCars[TM2_MAX_CAR_SLOTS]   per car slot (request 41, struct TM2PortBalanceCar): the freeze chain
  *                     (bit 17), the refused gun button (bit 15), the machine guns' half point (bit 20); written
  *                     by the C
+ *   portBalanceHop[TM2_MAX_CAR_SLOTS]   request 139 (bit 7): TM2_BAL_HOP_AIR from a Grasshopper's special (the
+ *                     leap or the hop) until all four of her wheels are down, then the 60ths of a second of
+ *                     TM2_BAL_HOP_GRACE left; 0 = none; written by the C
  *   portBalanceGunObjects   the machine guns' half point of every hit that is not a car (bit 20, round 3);
  *                     written by the C
  *   portBalance2, portBalanceLive2   request 124: the second word of switches (TM2_BAL2_*), set by the port, and
@@ -51,7 +54,8 @@
 #define TM2_BAL_TWISTER       0x0040  /* bit 6, items 7a-7c: no mine / remote-bomb placement while her tornado runs;
                                          recharge 600; no ram damage taken while it runs */
 #define TM2_BAL_GRASSHOPPER   0x0080  /* bit 7, items 8a-8b: leap damage 20 (18 until request 121); no ram damage
-                                         taken while leaping
+                                         taken while leaping, and (request 139) from her special's fire until
+                                         half a second after she lands, the hop with no target included
                                          (8c, touching the target counts as the hit, is bit 25 since request 88) */
 #define TM2_BAL_RECHARGE      0x0100  /* bit 8, item 9: Outlaw 2's recharge 900 (request 45 split the bit: Mr. Grimm's
                                          is bit 21, Thumper's bit 22) */
@@ -181,6 +185,9 @@
 /* The numbers (BALANCE.md 3) */
 #define TM2_BAL_BOOMERANG_CATCH 20      /* bit 28: the catch distance (the source's DISTANCE, 8 position units: 160);
                                          retail's steering removes the boomerang inside it */
+#define TM2_BAL_HOP_AIR       0xFF     /* bit 7 (request 139): portBalanceHop while her special's air time runs */
+#define TM2_BAL_HOP_GRACE       30     /* bit 7 (request 139): then this long after she lands, in 60ths of a second
+                                          (half a second) */
 #define TM2_BAL_BOOMERANG_OUT  12       /* bit 28 (request 135): the boomerang's damage going out (retail 10) */
 #define TM2_BAL_BOOMERANG_BACK 40       /* bit 28 (request 135): its damage coming back (retail the out damage x 4: 40) */
 #define TM2_BAL_HAMMERHEAD_TYPE 0x20
@@ -253,6 +260,7 @@ extern unsigned char portBalanceRideTop[];      /* [TM2_MAX_CAR_SLOTS] the +5 on
 extern struct TM2PortBalanceCar portBalanceCars[]; /* [TM2_MAX_CAR_SLOTS] request 41 (bits 15, 17, 20) */
 extern unsigned int portBalanceGunObjects;      /* bit 20: the half point of the gun hits that are not cars */
 extern struct TM2PortBalanceJam portBalanceJam[]; /* [TM2_MAX_CAR_SLOTS] request 91 item 3 (bit 27) */
+extern unsigned char portBalanceHop[];          /* [TM2_MAX_CAR_SLOTS] request 139 (bit 7): her special's air time */
 extern int portBalanceBoom[];       /* [4] request 102 (bit 30): the last explosion sound's x, y, z and 1 (0 = none) */
 extern int portBalance2;            /* request 124: the port's second word of switches (TM2_BAL2_*), 0 = retail */
 extern int portBalanceLive2;        /* its copy for this round (portBalanceLatch), written by the C */
@@ -335,6 +343,10 @@ extern int  portBalanceLeapTouch(void);              /* weaponHomingLeapUpdate: 
                                                         (bit 25; bit 7 until request 88) */
 extern void portBalanceLeapPush(void);               /* weaponHomingLeapUpdate: at the hit, after it (bit 31) */
 extern void portBalanceLeapLand(void);               /* weaponHomingLeapUpdate: at the hit (bit 13) */
+extern void portBalanceHopFire(void *car, int human); /* weaponFireSpecial 0x60, after the hop and the leap's
+                                                        start: her air time begins (bit 7, request 139) */
+extern void portBalanceHopLanded(void *car, int human); /* carWheelsUpdate, no wheel in the air: the grace after
+                                                        the landing runs down (bit 7) */
 extern int  portBalanceSplash(int damage, int big);  /* areaDamage: a car's splash damage (bit 10) */
 extern void portBalanceTornadoThrow(void);           /* weaponTornadoUpdate, as her tornado ends (inside her
                                                         selection): throw out the cars caught at the end (bit 12) */
