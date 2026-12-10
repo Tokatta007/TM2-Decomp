@@ -136,7 +136,7 @@ None calls `rand()`. Each returns the retail value (or does nothing) when its bi
 | `portBalanceBombSlot()` | `weaponDropWrite` 3 | bit 2: the bombs' range first, then `weaponDropSlotFind()`; else `weaponDropSlotFind()` |
 | `portBalanceMineKeep(kind, timer)` | `weaponDropsUpdate` | bit 2: 1 for a mine at 1 (do not count down) |
 | `portBalanceNoMount(slot, type)` | `carCarCollision` | 1 for Axel (bit 4), Minion (bit 5), a borrowing Hammerhead (bit 11) |
-| `portBalanceRam(car, human, other, d)` | `carContactRespond` | 0 for a Twister in her tornado (bit 6) or a leaping Grasshopper (bit 7); else x1.2 / x1.1 / x1.1 when Hammerhead / Axel / Minion dealt it (bits 3-5) |
+| `portBalanceRam(car, human, other, d)` | `carContactRespond` | 0 for a Twister in her tornado (bit 6) or a Grasshopper in her special, from the fire until she lands (bit 7, section 32); else x1.2 / x1.1 / x1.1 when Hammerhead / Axel / Minion dealt it (bits 3-5) |
 | `portBalanceCrushStart(slot, kind)` | `carCrashStart` | bit 3: a Hammerhead crusher is owed +5 |
 | `portBalanceCrushTop(car, human, peer_human, peer_index)` | `carCrushContactUpdate` | the owed +5, once (`carApplyDamage(victim, 5, pair direction, 0, rider)`) |
 | `portBalanceCrushEnd(car, human)` | `carCrushContactUpdate` | the ride ended: nothing owed |
@@ -354,7 +354,8 @@ ahead). `weaponHomingLeapUpdate` (8010F520) moves **her** position toward the ta
 
 - **8a (bit 7).** The hit's damage through `portBalanceLeapDamage(15)`: 18. Both >= 8: no `rand()` change.
 - **8b (bit 7).** `portBalanceRam` returns 0 while her key's leap is active and hers (`balLeaping`); this also stops
-  her own ram damage from setting off the ">= 6 HP lost" cancel.
+  her own ram damage from setting off the ">= 6 HP lost" cancel. Since request 139 (section 32) also from the fire
+  until she lands, the hop with no target included (`portBalanceHop`).
 - **8c (bit 25 since request 88, section 18; bit 7 before).** Before the distance test, when the distance is not yet < 15 and `*cancel` is set,
   `portBalanceLeapTouch()` checks her contact: a car-to-car record (`hit.f01 == 0`) whose `other` car's `motion.pos`
   is the leap's target pointer (exact, no new distance). Then the hit block runs (18, effects, the turbo flame off)
@@ -2185,3 +2186,61 @@ that, 40, coming back. The user asked for 12 going out with the return kept at 4
 
 Not tested in game. To test: Vanilla Plus, an outbound hit does 12 and a return hit 40, both thrown freely and at a
 locked target; with the bit clear (`TM2PC_BAL_OFF=10000000`) 10 and 40.
+
+## 32. Request 139 (2026-12-10, a player's report): Grasshopper takes no ram damage until she lands (bit 7)
+
+**The user's addition (2026-12-10):** the protection lasts half a second after she lands, so a ram on the landing
+or just after it is covered too.
+
+A player took ram damage during Grasshopper's special, though bit 7's description promises none. `portBalanceRam`
+returned 0 only while her leap flew (`balLeaping`: `homingLeapState` active and hers). Two parts of the special were
+not covered:
+- **the hop:** her special fired with no target in reach. `weaponHomingLeapInit` finds none, so the leap never
+  starts, and only the hop (`carSpinOut` kind 7) runs;
+- **the fall after the leap:** the leap ends at the hit, on contact, or by its timer, and she can still be in the air.
+
+**Built, under bit 7 (`TM2_BAL_GRASSHOPPER`; on with Vanilla Plus and online):**
+- **`portBalanceHop[TM2_MAX_CAR_SLOTS]`** (`.port_bss`, one byte per car slot): `TM2_BAL_HOP_AIR` (0xFF) during
+  her special's air time, then the 60ths of a second of grace left, 0 = none. It is match state, so it is in the
+  rollback snapshot and the hash, like `portBalanceCars`.
+- **Start:** `weaponFireSpecial`'s case 0x60 calls `portBalanceHopFire(car, MODE)` after `carSpinOut` and
+  `weaponHomingLeapInit`. The case is reached only once the special is spent, for the leap and the hop alike.
+- **End:** `carWheelsUpdate` calls `portBalanceHopLanded(car, human)` on every frame that no wheel of the car is
+  in the air (state +0x0B clear). That byte is `wheel_in_air` in `cars.h` and `any_touch` in `car_wheels.c`, whose
+  comment names it the other way round. `carSpinOut` sets it and each wheel's +0x01 for the hop, and
+  `carWheelVerticalMotion` clears a wheel's +0x01 when it reaches the ground. While her leap flies, the air mark
+  stays: the leap moves her, and she may still fall after it.
+- **The grace:** at the landing the mark becomes `TM2_BAL_HOP_GRACE` (30, half a second). Each later frame on the
+  ground takes the step's ticks (`timerGetFrameTicks`) off it, down to 0; in the air again it waits. So a ram in the
+  same frame as the landing, whichever runs first, or just after it, does no damage.
+- **The ram:** `portBalanceRam` returns 0 for a Grasshopper (by car type) whose leap flies or whose mark is
+  nonzero (in the air or in the grace).
+- **Cleared also:** by `portBalanceLatch` at each round start, and by a car's unload for the freed slot.
+- **Safety net:** no timeout is needed. Every way out of the air ends with the wheels down: a respawn puts the car
+  on the ground (`carRestart`), and so does the landing after a fall. A destroyed car that is never updated
+  again takes no ram damage that matters. A respawn mid-air also ends when the car lands.
+- **Twins:** per slot, so two Grasshoppers (`TM2_PORT_CAR_SPECIALS`) each have their own mark.
+
+**The leap's target (item 2, `TM2_PORT_HUMANS`, no bit):** `weaponHomingLeapInit`'s player loop now skips a player
+out of play, as its computer-car loop skips a dead car: HP 0 or less, `state.dead` (a wreck waiting to respawn), or
+a vacant record (`TM2_HUMAN_SKIP_VACANT`, with the hand-over). Online with many players the leap locked onto wrecks
+waiting to respawn. It is under `TM2_PORT_HUMANS`, not a balance bit, because it is a fix for more than two players;
+in the port's builds that means every mode. `check_humans.py` 12 now lists the function as a vacancy gate.
+
+**Retail and the bit clear:** unchanged. The three retail builds are byte-identical. With bit 7 clear, the mark is
+never set.
+
+**Checked:**
+- `tools/check_balance.py` G36: each site calls its function once (case 0x60 after the hop and the leap's start; the
+  `else` of `if (s->any_touch)`). A LinkMips run covers human and computer records in three slots: the fire marks the
+  slot (0xFF) only with bit 7; a marked Grasshopper (in the air or in the grace) takes 0 ram damage with bit 7; any
+  other car type, an unmarked one, or a clear bit takes 10 of 10; the landing starts the grace (30) unless her leap
+  flies and is hers; the ticks come off on each later frame (1, 2 and 4 a step), down to 0; from a fire, 17 frames
+  on the ground at 2 ticks a step give 30, 28, ..., 0, 0.
+- `tools/check_custom.py` 32 (with `TM2_PORT_TEAM_LOCKS`): from computer car 0, the nearest player out of play (HP 0,
+  HP -5, destroyed) is passed and the next car taken with `TM2_PORT_HUMANS`; without it, retail's pick.
+
+Not tested in game. To test: Vanilla Plus, fire Grasshopper's special with no car ahead, have a computer car ram her
+during the hop: no damage; again after a leap that ends in the air, and within half a second of a landing; a ram
+a second after the landing does damage. Online, with a player destroyed and waiting to
+respawn ahead of her, the leap takes another car.

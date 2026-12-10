@@ -247,6 +247,10 @@ weaponFireSpecial(void *car, unsigned int human)
     case 0x60:
         carSpinOut(car, MODE, 7, 1);
         weaponHomingLeapInit(car, MODE);
+#ifdef TM2_PORT_BALANCE
+        portBalanceHopFire(car, MODE);  /* request 139 (bit 7): no ram damage from here until half a second after
+                                           she lands */
+#endif
         SOUND(0x2d, motion->pos)
         break;
     case 0x70:

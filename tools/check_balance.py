@@ -142,6 +142,13 @@ directory):
      portBalanceBoomerangOut(10); both turns (weaponProjectileUpdate's with no target, weaponProjectileSteer's with
      one) set the damage from portBalanceBoomerangBack, retail's 10 and `<<= 2` in the #else; run in LinkMips: with bit 28 12 and
      40 for any damage, without it the argument and 4 x it; TM2_BAL_ALL has bit 28.
+   Request 139 (BALANCE.md 32):
+   - G36 Grasshopper's special air time (bit 7): weaponFireSpecial's case 0x60 calls portBalanceHopFire(car, MODE)
+     once, after carSpinOut and weaponHomingLeapInit; carWheelsUpdate calls portBalanceHopLanded once, in the else
+     of `if (s->any_touch)` (no wheel in the air); run in LinkMips: the fire marks her slot (TM2_BAL_HOP_AIR) with
+     bit 7 only; a marked Grasshopper (in the air or in the grace) takes no ram damage (bit 7), any other car or a
+     clear bit takes it; the landing starts the grace (TM2_BAL_HOP_GRACE, 30) unless her leap is active and hers;
+     each frame on the ground after takes the step's ticks off it, down to 0.
 3. Source: the helpers' block in port_variant_arrays.c has no rand( call (comments stripped); the ten functions that
    size the drop records and mine objects (and the port's PORT_DROPS) use TM2_MAX_DROPS / TM2_MAX_MINE_OBJECTS /
    the live macros, no literal 25 / 23 / 24 left.
@@ -230,6 +237,9 @@ CALLERS = {
     # request 135 (bit 28)
     'portBalanceBoomerangOut': {'weaponFireSpecial'},
     'portBalanceBoomerangBack': {'weaponProjectileUpdate', 'weaponProjectileSteer'},
+    # request 139 (bit 7)
+    'portBalanceHopFire': {'weaponFireSpecial'},
+    'portBalanceHopLanded': {'carWheelsUpdate'},
     # request 101 (bit 29)
     'portBalanceRouteNearest': {'carNearestRoutePoint'},
     'portBalanceRouteNext': {'aiFollowRouteTarget'},
@@ -243,7 +253,7 @@ CALLERS = {
 }
 PORT_FUNCS = {f for f in CALLERS if f.startswith('portBalance')}
 STATIC_FUNCS = {'balType', 'balSlot', 'balTornadoRuns', 'balLeaping', 'balMines', 'balMineRecord', 'balCar',
-                'balLeapTouchesTarget', 'balMineRemove', 'balMineClocksStart'}
+                'balLeapTouchesTarget', 'balMineRemove', 'balMineClocksStart', 'balHopping'}
 # a port function's edges to retail functions that reach rand(), allowed by design (doc above)
 RAND_VIA = {'portBalanceCrushTop': {'carApplyDamage'}, 'portBalanceTornadoThrow': {'carSpinOutById'},
             'portBalanceTaserRetry': {'carSpinOut'}}
@@ -275,6 +285,8 @@ EXPECTED = {
     'carGroundEffects',
     # request 135
     'weaponFireSpecial',
+    # request 139
+    'carWheelsUpdate',
     # request 102 item 3
     'fxExplosion6', 'fxExplosion12', 'fxExplosion24', 'fxExplosion48', 'fxExplosion96', 'fxExplosion192', 'fxSmokeBurstPink', 'fxSmokeBurstRed',
 }
@@ -1122,6 +1134,28 @@ def check(out, defined=True):
     report('2. G35 Roadkill\'s boomerang (bit 28): 12 going out, 40 coming back with the bit; retail\'s 10 and x 4 '
            'without it (MIPS run)', bad)
 
+    # G36 (request 139)
+    bad = []
+    for fn, gate in (('weaponFireSpecial', 'portBalanceHopFire'), ('carWheelsUpdate', 'portBalanceHopLanded')):
+        flow = flow_of(fn)
+        if not flow:
+            bad.append('no ' + fn)
+            continue
+        bad += list(flow.problems)
+        if len(gate_calls(flow, gate)) != 1:
+            bad.append('%s: %s x%d (want once)' % (fn, gate, len(gate_calls(flow, gate))))
+    body = strip_comments(c_body(ROOT / 'src/semantic/weapon_basic.c', 'weaponFireSpecial'))
+    if not re.search(r'case 0x60:\s*carSpinOut\(car, MODE, 7, 1\);\s*weaponHomingLeapInit\(car, MODE\);\s*'
+                     r'#ifdef TM2_PORT_BALANCE\s*portBalanceHopFire\(car, MODE\);\s*#endif', body):
+        bad.append('weaponFireSpecial: case 0x60 does not call portBalanceHopFire(car, MODE) after the hop and the leap')
+    body = strip_comments(c_body(ROOT / 'src/semantic/car_wheels.c', 'carWheelsUpdate'))
+    if not re.search(r'if \(s->any_touch\)\s*carBodySpinClear\(m\);\s*#ifdef TM2_PORT_BALANCE\s*else\s*'
+                     r'portBalanceHopLanded\(car, human\);\s*#endif', body):
+        bad.append('carWheelsUpdate: portBalanceHopLanded is not the else of if (s->any_touch)')
+    bad += hop_run(out, link, sizes)
+    report('2. G36 Grasshopper\'s special air time (bit 7): no ram damage from the fire until no wheel is in the air '
+           '(MIPS run)', bad)
+
     # 3. source
     bad = []
     pva = (ROOT / 'src/semantic/port_variant_arrays.c').read_text(encoding='utf-8')
@@ -1719,6 +1753,82 @@ def splash_run(out, link, sizes):
                 want = min(damage, 25) if live & bit else damage
                 if got != want:
                     bad.append('portBalanceSplash(%d, big %d), word %X = %d (want %d)' % (damage, big, live, got, want))
+    return bad
+
+
+def hop_run(out, link, sizes):
+    """G36, request 139: portBalanceHopFire, portBalanceRam (other -1: no dealer's factor) and portBalanceHopLanded in
+    check_custom's LinkMips on humanCars[0] / aiCars[0] (slot +0x04 / +0x06, type +0x90 / +0x30) and homingLeapState
+    (active +0x00, owner_id +0x0C)."""
+    need = ('portBalanceHopFire', 'portBalanceHopLanded', 'portBalanceRam', 'portBalanceHop', 'portBalanceLive',
+            'humanCars', 'aiCars')
+    miss = [n for n in need if n not in sizes and n not in link.symbols]
+    if miss:
+        return ['not in the link: ' + ', '.join(miss)]
+    from check_rollback import Image
+    from check_custom import LinkMips
+    img = Image(out)
+    hdr = (ROOT / 'include/semantic/port_balance.h').read_text(encoding='utf-8')
+    num = lambda n: int(re.search(r'#define %s\s+(0x[0-9A-Fa-f]+|\d+)' % n, hdr).group(1), 0)
+    bit, gh, every = num('TM2_BAL_GRASSHOPPER'), num('TM2_BAL_GRASSHOPPER_TYPE'), num('TM2_BAL_ALL')
+    air, grace = num('TM2_BAL_HOP_AIR'), num('TM2_BAL_HOP_GRACE')
+    ticks = [2]
+    sym = lambda n: link.symbols[n]['address']
+    leap = sym('homingLeapState') if 'homingLeapState' in link.symbols else 0x80184DD4    # (tm2_absolute: retail's)
+    hop = sym('portBalanceHop')
+    bad = [] if every & bit else ['TM2_BAL_ALL lacks TM2_BAL_GRASSHOPPER']
+    if (air, grace) != (0xFF, 30):
+        bad.append('TM2_BAL_HOP_AIR / _GRACE %X / %d (want FF / 30: half a second, request 139)' % (air, grace))
+
+    def setup(human, slot, ctype, live, mark=0, active=0, owner=0):
+        lm = LinkMips(img, {'timerGetFrameTicks': lambda m: ticks[0]})
+        m = lm.m
+        car = sym('humanCars') if human else sym('aiCars')
+        m.wr(sym('portBalanceLive'), 4, live)
+        m.wr(car + (0x04 if human else 0x06), 2, slot)
+        m.wr(car + (0x90 if human else 0x30), 4, ctype)
+        m.wr(hop + slot, 1, mark)
+        m.wr(leap, 1, active)
+        m.wr(leap + 0x0C, 2, owner)
+        return lm, car
+    for human in (1, 0):
+        for slot in (0, 3, 9):
+            for live in (every, bit, every & ~bit, 0):
+                on = bool(live & bit)
+                lm, car = setup(human, slot, gh, live)
+                lm.run('portBalanceHopFire', (car, human))
+                if lm.m.rd(hop + slot, 1) != (air if on else 0):
+                    bad.append('fire h%d slot %d word %X: mark %d (want %d)' % (human, slot, live, lm.m.rd(hop + slot, 1),
+                                                                                  on))
+                for ctype, mark in ((gh, air), (gh, grace), (gh, 1), (gh, 0), (0x10, air), (0x70, 5)):
+                    lm, car = setup(human, slot, ctype, live, mark)
+                    got = lm.run('portBalanceRam', (car, human, 0xFFFFFFFF, 10))
+                    want = 0 if on and ctype == gh and mark else 10
+                    if got != want:
+                        bad.append('ram h%d slot %d type %X mark %d word %X: %d (want %d)' % (
+                            human, slot, ctype, mark, live, got, want))
+            # the landing: from the air the grace starts unless her leap flies; then the ticks come off, to 0
+            for mark, active, owner, t, keep in ((air, 0, slot, 2, grace), (air, 1, slot, 2, air),
+                                                 (air, 1, slot + 1, 2, grace), (air, 0, slot + 1, 2, grace),
+                                                 (grace, 0, slot, 2, grace - 2), (grace, 1, slot, 1, grace - 1),
+                                                 (grace, 0, slot, 4, grace - 4), (2, 0, slot, 2, 0), (1, 0, slot, 4, 0),
+                                                 (0, 0, slot, 2, 0), (0, 1, slot, 2, 0)):
+                ticks[0] = t
+                lm, car = setup(human, slot, gh, every, mark, active, owner)
+                lm.run('portBalanceHopLanded', (car, human))
+                if lm.m.rd(hop + slot, 1) != keep:
+                    bad.append('landing h%d slot %d mark %X leap %d owner %d ticks %d: mark %X (want %X)' % (
+                        human, slot, mark, active, owner, t, lm.m.rd(hop + slot, 1), keep))
+            ticks[0] = 2
+            # from the fire: air until the landing, then 30 ticks (15 steps of 2) of grace, then 0
+            lm, car = setup(human, slot, gh, every)
+            lm.run('portBalanceHopFire', (car, human))
+            seq = []
+            for _ in range(17):
+                lm.run('portBalanceHopLanded', (car, human))
+                seq.append(lm.m.rd(hop + slot, 1))
+            if seq != [grace - 2 * k for k in range(16)] + [0]:
+                bad.append('h%d slot %d fire, then 17 frames on the ground: %s' % (human, slot, seq))
     return bad
 
 
