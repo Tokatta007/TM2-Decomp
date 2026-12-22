@@ -4,6 +4,7 @@
 #define TM2_OWN_CAR_ARRAYS
 #include "semantic/cars.h"
 #include "semantic/world_surfaces.h"   /* request 140: TM2_MAX_SURFACES, TM2_SECTION_FIRST / _LAST */
+#include "semantic/movers.h"   /* request 141: portMoverCount, TM2_MOVERS_MAX */
 #include "semantic/settings.h"
 #include "semantic/car_groups.h"
 #include "semantic/port_cars.h"
@@ -922,6 +923,11 @@ s32 __attribute__((section(".text_8011ECF4"))) worldMovingSurfaceCount(s32 type)
 
     if (gameGetLevel() == 8)
         r = worldSectionHasMovingSurfaces(type) ? 2 : 0;
+#ifdef TM2_PORT_MOVERS
+    /* request 141 (MOVERS.md): elsewhere the port's movers, the last portMoverCount surfaces, under every section */
+    else if (portMoverCount > 0)
+        r = portMoverCount < TM2_MOVERS_MAX ? portMoverCount : TM2_MOVERS_MAX;
+#endif
     return r;
 }
 

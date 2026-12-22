@@ -38,6 +38,7 @@
 #include "semantic/port_render_stats.h"
 #include "semantic/render_slots.h"
 #include "semantic/world_surfaces.h"   /* request 140: TM2_MAX_SURFACES, the 16-bit section ranges */
+#include "semantic/movers.h"   /* request 141: portMovers, portMoverCount */
 #include "semantic/port_rollback.h"
 #include "semantic/port_far_lod.h"    /* request 98: struct TM2PortFarLodBudget */
 #include "semantic/port_mod_arena.h"  /* request 114: TM2PortArenaRules */
@@ -15081,6 +15082,10 @@ unsigned int portBalanceMineStep PORT_BSS = 0;
 int portHumanWreckLive[TM2_MAX_HUMANS] PORT_BSS = {0};
 int portBalanceMineAge[TM2_MAX_DROPS] PORT_BSS = {0};
 int portBalanceMineOrphan[TM2_MAX_DROPS] PORT_BSS = {0};
+/* request 141 (movers.h, MOVERS.md): a mod arena's path movers, written by the port every step; every variant, used
+   only with TM2_PORT_MOVERS, match state */
+struct TM2PortMover portMovers[TM2_MOVERS_MAX] PORT_BSS = {{{0}}};
+int portMoverCount PORT_BSS = 0;
 unsigned int portStackGuard[TM2_PORT_STACK_GUARD / 4] PORT_BSS = {0};
 unsigned int portStack[TM2_PORT_STACK / 4] PORT_BSS __attribute__((aligned(8))) = {0};
 
@@ -15736,5 +15741,22 @@ void PORT_TEXT portSurfacesClearTail(void)
         w[i] = 0;
 }
 #endif /* TM2_PORT_SURFACES */
+
+#ifdef TM2_PORT_MOVERS
+/* Request 141 (movers.h, MOVERS.md): the live mover whose object is obj (carContactResolve's contact->obj), or 0:
+ * none while TM2_MOVERS_ACTIVE() is false (no movers, or Hong Kong), and none for a mover whose on is 0. */
+struct TM2PortMover *PORT_TEXT portMoverFind(struct TM2Object *obj)
+{
+    int i, n;
+
+    if (!TM2_MOVERS_ACTIVE())
+        return 0;
+    n = portMoverCount < TM2_MOVERS_MAX ? portMoverCount : TM2_MOVERS_MAX;
+    for (i = 0; i < n; i++)
+        if (portMovers[i].on && portMovers[i].obj == obj)
+            return &portMovers[i];
+    return 0;
+}
+#endif /* TM2_PORT_MOVERS */
 
 #endif /* TM2_PORT_VARIANT */

@@ -246,6 +246,13 @@ def check(out, defined=True):
         flow = Flow(link, sizes[fn][0], sizes[fn][1], tables, names_at)
         gates = sorted(a for a, c in flow.calls.items() if c == gate_fn)
         bad = list(flow.problems)
+        note = ''
+        if gate_name.startswith('G6') and 'portMoverFind' in flow.calls.values():
+            # request 141 (TM2_PORT_MOVERS, MOVERS.md): a mover's hit takes the train branch's rand() calls whatever
+            # the trains' switch, so only the train's own calls stay protected; with no movers portMoverFind
+            # answers 0 and the stream is retail's (check_custom.py check 35)
+            sites = [s for s in sites if s[0] != 'rand']
+            note = ' (rand() shared with the movers)'
         protected = []
         for site in sites:
             kind = site[0]
@@ -292,9 +299,9 @@ def check(out, defined=True):
                             bad.append('%s at %08X unreachable from the on edge of %08X' % (what, a, g))
         rand_sites = sorted(set(c for a, c in protected if c == 'rand' or (c in kinds and reaches(calls, c))))
         good = not bad
-        print('2. %s: %s calls %s %dx; %d protected sites%s -> %s' % (
+        print('2. %s: %s calls %s %dx; %d protected sites%s%s -> %s' % (
             gate_name, fn, gate_fn, len(gates), len(protected),
-            ' (rand() via %s)' % ' '.join(rand_sites) if rand_sites else '', 'ok' if good else 'FAIL'))
+            ' (rand() via %s)' % ' '.join(rand_sites) if rand_sites else '', note, 'ok' if good else 'FAIL'))
         for b in bad[:8]:
             print('     ' + b)
         ok = ok and good
