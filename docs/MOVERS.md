@@ -80,7 +80,25 @@ arena plays as level 7.
 
 - **Marking a mover's object:** put its `TM2Object *` in `portMovers[i].obj`. No id range is needed: the match is
   by pointer. The object's own id must be under 6000 and not 8 (`carContactResolve` handles higher ids as walls),
-  and not 100 or 101. The set pieces' 4100..4109 qualify.
+  and not 100 or 101. Ids such as 4100..4109 qualify.
+- **A mover must be a scene object of its own**, not a node inside the level model. The hit pass (`hdpPassRun`
+  8014FAB0) walks the level model first, with the car's point in world space, and every hit found there reports
+  the root object (`csGetRoot`) as `contact->obj`. Then it walks every object in the object list (`csListHead`;
+  skipped: the car's own object and any object whose +8 & +0xC is 0). For each, it moves the point into the object's
+  frame (position +0xA8, matrix +0x80) and walks the object's model, so those hit boxes move with the object. Matching
+  the root would make the whole arena a mover. Do as Hong Kong does for its trains (`worldLoadObject` 506 / 507,
+  `worldTrackVehicleAttach`):
+  - `cs = dbInitCsForAModel(model)` (`csAlloc`, `csListAdd`, `csSetModel`), then set its id at +0x118;
+  - every step, write the position at +0xA8 (s32 x 3, the cars' units), the rotation at +0xA0 (s16 x 3), and
+    `RotMatrixYXZ(cs + 0xA0, cs + 0x80)`, as `worldTrackVehiclePlace` does. Leave +0x0C non-zero: `worldLoadObject`'s
+    case 3 clears it, and that takes the object out of the hit pass.
+
+  A node of the level model given to `dbInitCsForAModel` is still part of the level model: it would be drawn and hit
+  twice, once at rest. Give the object a copy of the node instead. Copy the transform node (type 5, 40 + 4n bytes,
+  `FILE_FORMATS.md`) into port memory, with its children shared, rotation identity, translation 0 and flags +0x27
+  = 0. Then set bits 0 and 1 of the original's +0x27 (skip in hit tests, not drawn). The object's position and
+  rotation are then the mover's own. If the node sits under a scale node (type 12) whose shift differs from a scene
+  object's, wrap the copy in a scale node with that shift.
 - **Every step, before the world and the cars update:**
   - write each mover's `pos`, `heading`, `move`, `turn`, `damage`, `on` and `regen`, and `portMoverCount`;
   - write mover i's roof as surface `terrainSurfaceCount - (i + 1)`, as `trackVehicleSurfaceSet` does. With
