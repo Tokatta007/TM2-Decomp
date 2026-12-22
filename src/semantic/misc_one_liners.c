@@ -3,6 +3,7 @@
 #define TM2_OWN_CAR_ARRAYS /* aiCars declared below with its own view */
 #include "semantic/cars.h"
 #include "semantic/world_surfaces.h"   /* request 140: TM2_SECTION_FIRST / _LAST */
+#include "semantic/movers.h"   /* request 141: TM2_MOVERS_ACTIVE, TM2_MOVER */
 #include "semantic/settings.h"
 #include "semantic/car_groups.h"
 #ifdef TM2_PORT_HUMANS
@@ -130,6 +131,10 @@ void __attribute__((section(".text_800E6CF8"))) wheelSpinOutSettle(u8 *p, void *
 /* @80118EFC: field +40 of 56-byte record `index`. */
 u8 *__attribute__((section(".text_80118EFC"))) trackVehicleGetMove(s32 index)
 {
+#ifdef TM2_PORT_MOVERS
+    if (TM2_MOVERS_ACTIVE())
+        return (u8 *)TM2_MOVER(index)->move;   /* request 141: mover `index`'s movement this step */
+#endif
     return trackVehicleRecords + index * 56 + 40;
 }
 

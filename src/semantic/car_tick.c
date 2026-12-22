@@ -14,6 +14,9 @@
 #ifdef TM2_PORT_WRECK_FALL
 #include "semantic/port_wreck_fall.h"   /* request 117 */
 #endif
+#ifdef TM2_PORT_MOVERS
+#include "semantic/movers.h"   /* request 141 */
+#endif
 
 extern void carStatsDerive(struct TM2CarStatsBlock *stats);
 extern s32 timerGetFrameRate(void);
@@ -187,7 +190,13 @@ humanCarTick(struct TM2HumanRecord *car)
         car->stats.restart_pending = 0;
     }
 
+#ifdef TM2_PORT_MOVERS
+    /* request 141 (MOVERS.md): on a mover, a ride regenerates only when the mover's regen is 1 (a Hong Kong train's
+       ride always does); otherwise it counts as not riding */
+    if (car->state.riding != 0 && (!TM2_MOVERS_ACTIVE() || TM2_MOVER(car->wheels.wheel[0].object)->regen)) {
+#else
     if (car->state.riding != 0) {
+#endif
         if (car->stats.regen_clock < 0)
             car->stats.regen_clock = 0;
         car->stats.regen_clock += timerGetFrameTicks();

@@ -245,6 +245,11 @@ loaders portSurfacesClearTail); then on the disc's ICE.GRP / ICE.RMP: portSectio
 portSurfacesClearTail leaves the disc's 6300 bytes and zeros after them, eiffelTowerSetFallenSurfaces writes them (not the
 bytes), worldGroundHeightAt gives the disc's heights with every record moved past 255, and worldSectionSetHeight
 writes exactly its section's moved records. Check 24 (LA's ground) reads the 16-bit ranges when they are there.
+TM2_PORT_MOVERS (check 35, request 141, docs/MOVERS.md): portMovers / portMoverCount in port memory, portMoverFind called
+by carContactResolve only; worldMovingSurfaceCount and the riding accessors (trackVehicleGetMove / _GetTurn,
+worldTrackVehiclePos) answer the movers' at level 7 and Hong Kong's at level 8; carContactResolve on a computer car hit
+by a mover's object: the side, head-on and glancing hits take the mover's damage once and no targetDamage; off, at level
+8 or with no movers a plain object.
 
 --negative-control on a build without the defines runs checks 1-3, 5, 6, 7, 8, 9, 10, 11, 12 and 13 as if they were
 there (they must fail).
@@ -6206,6 +6211,205 @@ def check_surfaces(out, rows, relocs, callers, limits, defined=True):
     return good
 
 
+def check_movers(out, callers):
+    """Request 141 (TM2_PORT_MOVERS, docs/MOVERS.md): the port's path movers in LinkMips. Static: portMovers (16 x 40
+    bytes) and portMoverCount in port memory, portMoverFind called by carContactResolve only. worldMovingSurfaceCount
+    for every section: portMoverCount (at most 16) at level 7, 0 with no movers, and Hong Kong's (2 on a moving
+    section, else 0) at level 8 whatever the count; trackVehicleGetMove / trackVehicleGetTurn / worldTrackVehiclePos:
+    mover i's move, turn and pos at level 7, the train records' at level 8. portMoverFind: the live mover of an
+    object, none when it is off, with no movers, or at level 8. carContactResolve on a made-up computer car (type
+    0x10, target distance 9000: past the train's 4000) touching a mover's object (id 4100): the side hit takes
+    (damage + 2) / 3, the head-on hit the mover's damage and a spin-out, the glancing push the train's scaling by the
+    mover's damage, each once (carApplyDamage, the computer car's id) and no targetDamage; damage 0: none taken; the
+    mover off, or at level 8: a plain object (consumed, nothing taken)."""
+    import math
+    from check_rollback import Image
+    img = Image(out)
+    syms = img.link.symbols
+    need = ('portMovers', 'portMoverCount', 'portMoverFind', 'worldMovingSurfaceCount', 'trackVehicleGetMove',
+            'trackVehicleGetTurn', 'worldTrackVehiclePos', 'carContactResolve', 'trackVehicleRecords',
+            'worldSectionHasMovingSurfaces')
+    miss = [n for n in need if n not in syms and n not in img.sizes]
+    if miss:
+        print('35. request 141 movers -> FAIL: %s not in the link' % ', '.join(miss))
+        return False
+    A = lambda n: syms[n]['address'] if n in syms else img.sizes[n][0]
+    MV, CNT, TVR = A('portMovers'), A('portMoverCount'), A('trackVehicleRecords')
+    addrs = sorted({s['address'] for s in syms.values()})
+
+    def room(a):
+        nxt = next((x for x in addrs if x > a), None)
+        return (nxt - a) if nxt is not None else 1 << 30
+
+    bad, runs = [], 0
+    if MV < 0x80200000 or room(MV) < 640 or CNT < 0x80200000 or room(CNT) < 4:
+        bad.append('portMovers at %08X (%d bytes), portMoverCount at %08X: want port memory, 640 and 4 bytes' % (
+            MV, room(MV), CNT))
+    got = callers.get('portMoverFind', set())
+    if got != {'carContactResolve'}:
+        bad.append('portMoverFind called by %s (want carContactResolve)' % (' '.join(sorted(got)) or 'nothing'))
+
+    level = [7]
+    log = []
+    TICKS = 2
+
+    def ratan2(m):                                  # 4096 a turn, as libgte's
+        return int(round(math.atan2(s32(m.r[4]), s32(m.r[5])) * 2048 / math.pi)) & 0xFFFFFFFF
+
+    def rsin(m):
+        return int(round(math.sin(s32(m.r[4]) * math.pi / 2048) * 4096)) & 0xFFFFFFFF
+
+    def memcpy(m):
+        for k in range(m.r[6]):
+            m.wr(m.r[4] + k, 1, m.rd(m.r[5] + k, 1))
+        return m.r[4]
+
+    stubs = {'gameGetLevel': lambda m: level[0], 'carFindByObject': lambda m: 0, 'rand': lambda m: 100,
+             'carApplyDamage': lambda m: log.append(('damage', m.r[4], s32(m.r[5]))),
+             'carObjectId': lambda m: 0x5000 + 0x100 * (m.r[5] & 0xFF) + s32(m.r[4]),
+             'carSpinOut': lambda m: log.append(('spin',)),
+             'targetDamage': lambda m: log.append(('target', s32(m.r[4]))),
+             'GsGetWorkBase_0': lambda m: 1, 'timerGetFrameTicks': lambda m: TICKS,
+             'ratan2': ratan2, 'rsin': rsin, 'memcpy': memcpy}
+    OBJ, OBJ2, AIR, TRAINS = 0x80A40000, 0x80A41000, 0x80A10000, 0x80A60000
+
+    def mover(m, i, pos, heading, damage, on, obj, move=(0, 0, 0), turn=0, regen=0):
+        a = MV + 40 * i
+        for k in range(3):
+            m.wr(a + 4 * k, 4, pos[k] & 0xFFFFFFFF)
+            m.wr(a + 0x10 + 4 * k, 4, move[k] & 0xFFFFFFFF)
+        m.wr(a + 0x0C, 4, heading & 0xFFFFFFFF)
+        m.wr(a + 0x1C, 4, turn & 0xFFFFFFFF)
+        m.wr(a + 0x20, 4, obj)
+        m.wr(a + 0x24, 1, damage)
+        m.wr(a + 0x25, 1, on)
+        m.wr(a + 0x26, 1, regen)
+
+    def fresh(count):
+        lm = LinkMips(img, stubs)
+        m = lm.m
+        m.fill(MV, bytes(640))
+        m.wr(CNT, 4, count & 0xFFFFFFFF)
+        for i in range(16):
+            mover(m, i, (1000 * i, -500 * i, 30 * i), 64 * i, i, 1, OBJ2 + 0x200 * i, (i, -2 * i, 3 * i), 5 - i)
+        m.fill(TRAINS, bytes(0x200))
+        m.wr(TVR, 4, TRAINS)
+        m.wr(TRAINS + 56 + 8, 4, 77)                # train 1's turn, its object (+52) with pos at +168
+        m.wr(TRAINS + 56 + 52, 4, 0x80A62000)
+        return lm, m
+
+    # the surface count and the accessors
+    for lv, count in ((7, 3), (7, 0), (7, 20), (8, 3), (8, 0)):
+        level[0] = lv
+        lm, m = fresh(count)
+        hk = []
+        for t in range(36):
+            lm2 = lm
+            hk.append(s32(lm2.run('worldMovingSurfaceCount', (t,), steps=20000)))
+            runs += 1
+        if lv == 8:
+            want = [2 if lm.run('worldSectionHasMovingSurfaces', (t,), steps=20000) & 0xFF else 0 for t in range(36)]
+            runs += 36
+            if 2 not in want:
+                bad.append('level 8: no section with Hong Kong\'s moving surfaces')
+        else:
+            want = [min(count, 16)] * 36
+        if hk != want:
+            bad.append('worldMovingSurfaceCount at level %d with %d movers: %s (want %s)' % (lv, count, hk, want))
+        live = lv != 8 and count > 0
+        for i in (0, 1, 2):
+            mv_ = lm.run('trackVehicleGetMove', (i,), steps=20000)
+            tn = s32(lm.run('trackVehicleGetTurn', (i,), steps=20000))
+            ps = lm.run('worldTrackVehiclePos', (i,), steps=20000)
+            runs += 3
+            if live:
+                want3 = (MV + 40 * i + 0x10, 5 - i, MV + 40 * i)
+            else:
+                want3 = (TRAINS + 56 * i + 40, s32(m.rd(TRAINS + 56 * i + 8, 4)),
+                         (m.rd(TRAINS + 56 * i + 52, 4) + 168) & 0xFFFFFFFF)
+            if (mv_, tn, ps) != want3:
+                bad.append('level %d, %d movers, record %d: move %08X turn %d pos %08X (want %08X %d %08X)' % (
+                    lv, count, i, mv_, tn, ps, *want3))
+        for i, on, want_hit in ((1, 1, live), (2, 0, False)):
+            mover(m, i, (0, 0, 0), 0, 9, on, OBJ2 + 0x200 * i)
+            got = lm.run('portMoverFind', (OBJ2 + 0x200 * i,), steps=20000)
+            runs += 1
+            if got != (MV + 40 * i if want_hit else 0):
+                bad.append('portMoverFind(mover %d, on %d) at level %d with %d movers: %08X' % (i, on, lv, count, got))
+        if lm.run('portMoverFind', (OBJ + 0x7000,), steps=20000) != 0:
+            bad.append('portMoverFind found an object that is no mover')
+
+    # the hits: a computer car at (0, 1000) from the mover at the origin; contact probe 0 towards (1000, 1000)
+    C = AIR + 0x0D8
+    MO, ST = AIR + 0x71C, AIR + 0x4FC
+    D = 200
+    SPEED, CAP = 0x2000, 0x8000
+
+    def bound(a):
+        while a > 2048:
+            a -= 4096
+        while a < -2048:
+            a += 4096
+        return a
+
+    def ctrunc(a, b):
+        q = abs(a) // abs(b)
+        return q if (a >= 0) == (b >= 0) else -q
+
+    def hit(heading, damage=D, on=1, lv=7, count=1):
+        level[0] = lv
+        lm, m = fresh(count)
+        m.fill(AIR, bytes(0x854))
+        m.wr(AIR + 0x004, 2, 3)                     # index
+        m.wr(AIR + 0x028, 4, 9000)                  # target_dist: past the train's 4000
+        m.wr(AIR + 0x030, 4, 0x10)                  # type
+        m.wr(C + 0x1C + 0x00, 4, 1)                 # probe 0: active, towards (1000, 1000), the mover's object
+        m.wr(C + 0x1C + 0x04, 4, 1000)
+        m.wr(C + 0x1C + 0x08, 4, 1000)
+        m.wr(C + 0x1C + 0x14, 4, OBJ)
+        m.fill(OBJ, bytes(0x120))
+        m.wr(OBJ + 0x118, 4, 4100)
+        m.wr(MO + 0x0A, 2, SPEED)
+        m.wr(MO + 0x18 + 2, 2, 100)                 # vel[1] forward
+        m.wr(MO + 0x20, 4, 0)
+        m.wr(MO + 0x24, 4, 1000)
+        m.wr(ST + 0x64, 2, 300)                     # steer_limit
+        m.wr(ST + 0xB8, 4, CAP)                     # speed_cap
+        m.wr(ST + 0xA4, 4, 100)                     # hp
+        mover(m, 0, (0, 0, 0), heading, damage, on, OBJ)
+        del log[:]
+        r = lm.run('carContactResolve', (0, AIR, 0), steps=4000000) & 0xFF
+        return r, list(log), s32(m.rd(C + 0x19C + 4, 2) | (0xFFFF0000 if m.rd(C + 0x19C + 4, 2) & 0x8000 else 0))
+
+    steer = bound(2048 - 2 * bound(0 - 512))        # the probe's steer (fC4 0, the probe at 512)
+    sn = int(round(math.sin(ctrunc(steer, 4) * math.pi / 2048) * 4096))
+    glance = D * (abs(sn * SPEED) // CAP) // 4096
+    me = 0x5000 + 3
+    cases = (('side', dict(heading=2000), 1, [('damage', me, (D + 2) // 3)]),
+             ('head-on', dict(heading=100), 1, [('spin',), ('damage', me, D)]),
+             ('glancing', dict(heading=1000), 0, [('damage', me, glance)]),
+             ('damage 0', dict(heading=100, damage=0), 1, [('spin',)]),
+             ('off', dict(heading=100, on=0), 1, []),
+             ('level 8', dict(heading=100, lv=8), 1, []),
+             ('no movers', dict(heading=100, count=0), 1, []))
+    for label, kw, want_r, want_log in cases:
+        r, got_log, dmg = hit(**kw)
+        runs += 1
+        if r != want_r or got_log != want_log or (label in ('side', 'head-on', 'glancing') and dmg != 0):
+            bad.append('%s: returned %d, calls %s, record damage %d (want %d, %s, 0)' % (
+                label, r, got_log, dmg, want_r, want_log))
+    if glance <= 0:
+        bad.append('the glancing case takes no damage (%d): no test' % glance)
+    good = not bad
+    print('35. request 141: the path movers (%d runs): portMovers in port memory, worldMovingSurfaceCount and the '
+          'three riding accessors the movers\' at level 7 and the trains\' at level 8, portMoverFind; a computer car '
+          'hit by a mover: side %d, head-on %d with a spin-out, glancing %d, damage 0, off, level 8, none -> %s' % (
+              runs, (D + 2) // 3, D, glance, 'ok' if good else 'FAIL'))
+    for b_ in bad[:12]:
+        print('     ' + b_)
+    return good
+
+
 def check(out, names, e0, defined=True, expect=False, limits=None):
     link = Link(out)
     rows, kinds = load_functions(out)
@@ -6239,6 +6443,7 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     team_locks = 'TM2_PORT_TEAM_LOCKS' in names or not defined
     human_wreck = 'TM2_PORT_HUMAN_WRECK' in names or not defined
     surfaces = 'TM2_PORT_SURFACES' in names or not defined
+    movers = 'TM2_PORT_MOVERS' in names or not defined
 
     def port_fns(label, fns, rand_reach=True, allowed_rand=()):
         missing = sorted(n for n in fns if kinds.get(n) != 'port')
@@ -6859,6 +7064,9 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     if surfaces:
         ok = port_fns('34. surfaces', ('portSectionRangesFromGrp', 'portSurfacesClearTail')) and ok
         ok = check_surfaces(out, rows, relocs, callers, limits, defined) and ok    # 34. request 140
+    if movers:
+        ok = port_fns('35. movers', ('portMoverFind',)) and ok
+        ok = check_movers(out, callers) and ok             # 35. request 141
 
     bad = []
     for name, size in STORAGE.items():
@@ -6914,7 +7122,8 @@ def main():
         e0 = builds[-1] / 'source_reloc_e0' if builds else None
     relevant = names & (OUR_DEFINES | RENDER_DEFINES | {'TM2_PORT_DARK_TOOTH', 'TM2_PORT_DT_PLAYER',
                                                         'TM2_PORT_DT_SWOOP', 'TM2_PORT_TEAM_LOCKS',
-                                                        'TM2_PORT_HUMAN_WRECK', 'TM2_PORT_SURFACES'})
+                                                        'TM2_PORT_HUMAN_WRECK', 'TM2_PORT_SURFACES',
+                                                        'TM2_PORT_MOVERS'})
     if not relevant and not a.negative_control:
         print('requests 42 / 46 / 47: no TM2_PORT_DARK_TOOTH / _DT_PLAYER / _VISUAL / _CAR_NUMBERS / _FAR_LOD / '
               '_FAR_DISTANCE / _RENDER_SLOTS in %s: nothing to check' % a.out)

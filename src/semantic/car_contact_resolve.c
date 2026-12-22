@@ -1,6 +1,9 @@
 /* Game code (mixed). Names stay address-based. */
 #include "semantic/cars.h"
 #include "semantic/car_numbers.h"   /* request 73 stage 2: TM2_SPECIAL_NUM_ID (a mod car's special numbers) */
+#ifdef TM2_PORT_MOVERS
+#include "semantic/movers.h"   /* request 141 (MOVERS.md): portMoverFind */
+#endif
 #ifdef TM2_PORT_HAZARDS
 #include "semantic/port_hazards.h"   /* request 38 (ARENA_SWITCHES.md) */
 #endif
@@ -220,6 +223,9 @@ u8 __attribute__((section(".text_800E0C28"))) carContactResolve(u32 index, void 
     s32 d;
     s32 dmg;
     struct TM2FireEffect *fx;
+#ifdef TM2_PORT_MOVERS
+    struct TM2PortMover *mv;
+#endif
 
     hit = 0;
     if (human) {
@@ -302,22 +308,44 @@ u8 __attribute__((section(".text_800E0C28"))) carContactResolve(u32 index, void 
                 goto out;
             }
             hobj = contact->obj;
+#ifdef TM2_PORT_MOVERS
+            /* request 141 (MOVERS.md): a live mover's object hits as a train, for every car (no target distance) */
+            mv = portMoverFind(hobj);
+            if (mv || ((hobj->id == 100 || hobj->id == 101) && limit <= 4000
 #ifdef TM2_PORT_HAZARDS
+                       && !portArenaOff(TM2_ARENA_TRAINS)
+#endif
+                       )) {
+#elif defined(TM2_PORT_HAZARDS)
             /* request 38 G6: trains off = a plain object (unreachable while portArenaTrainsPark hides them) */
             if ((hobj->id == 100 || hobj->id == 101) && limit <= 4000 && !portArenaOff(TM2_ARENA_TRAINS)) {
 #else
             if ((hobj->id == 100 || hobj->id == 101) && limit <= 4000) {
 #endif
+#ifdef TM2_PORT_MOVERS
+            if (mv) {
+                pt = mv->pos;
+                base = ratan2(motion->pos[0] - pt[0], motion->pos[1] - pt[1]);
+                angle = mv->heading;
+            } else {
+#endif
             pt = worldTrackVehiclePos(hobj->id - 100);
             base = ratan2(motion->pos[0] - pt[0], motion->pos[1] - pt[1]);
             angle = worldTrackVehicleHeading(contact->obj->id - 100);
+#ifdef TM2_PORT_MOVERS
+            }
+#endif
             rel = angle - base;
             mathBoundAngle(prel);
             sev = 25;
             if (mode != 240) {
                 d = __builtin_abs(rel);
                 if (d >= 1707) {
+#ifdef TM2_PORT_MOVERS
+                    resp->damage = mv ? (mv->damage + 2) / 3 : 1;   /* request 141: the side hit, a third */
+#else
                     resp->damage = 1;
+#endif
                     sev = 1;
                     if (motion->speed > 32 * (1140 * timerGetFrameTicks() / 100))
                         motion->speed = 32 * (1140 * timerGetFrameTicks() / 100);
@@ -332,7 +360,11 @@ u8 __attribute__((section(".text_800E0C28"))) carContactResolve(u32 index, void 
                     state->f01 = 1;
                     hit = 1;
                 } else if (d < 341) {
+#ifdef TM2_PORT_MOVERS
+                    resp->damage = mv ? mv->damage : 3;   /* request 141: the head-on hit, the mover's damage */
+#else
                     resp->damage = 3;
+#endif
                     motion->speed = 608 * timerGetFrameTicks();
                     sev = 4;
                     steer = rand() % 682;
@@ -364,6 +396,12 @@ u8 __attribute__((section(".text_800E0C28"))) carContactResolve(u32 index, void 
                     state->f01 = 1;
                     hit = 1;
                 } else {
+#ifdef TM2_PORT_MOVERS
+                    if (mv)   /* request 141: the glancing push, scaled by the mover's damage (no overflow at 255) */
+                        resp->damage = mv->damage * (__builtin_abs(rsin(steer / 4) * __builtin_abs(motion->speed))
+                                                     / stats->speed_cap) / 4096;
+                    else
+#endif
                     resp->damage = 3 * __builtin_abs(rsin(steer / 4) * __builtin_abs(motion->speed)) / stats->speed_cap / 4096;
                     sev = 2;
                     if (steer > 0)
@@ -374,6 +412,16 @@ u8 __attribute__((section(".text_800E0C28"))) carContactResolve(u32 index, void 
                     resp->f00 = 1;
                 }
             }
+#ifdef TM2_PORT_MOVERS
+            if (mv) {
+                /* request 141: a computer car too; taken here once (a glancing train hit's record goes on to
+                   carContactsApply, which takes it from a human a second time) and no targetDamage */
+                if (mode != 240 && resp->damage > 0)
+                    carApplyDamage(carObjectId(id, human), resp->damage, 0, 2, -1);
+                resp->damage = 0;
+                goto out;
+            }
+#endif
             if (human)
                 carApplyDamage(carObjectId(id, human), resp->damage, 0, 2, -1);
             if (mode == 240 || (GsGetWorkBase_0() & 5) == 1) {
