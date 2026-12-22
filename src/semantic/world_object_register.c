@@ -1,6 +1,7 @@
 /* Small game helpers, fourth batch: record setup and resets, effect
  * spawns, wheel/spin helpers, range tests. Names stay address-based. */
 #include "semantic/cars.h"
+#include "semantic/world_surfaces.h"   /* request 140: TM2_SECTION_FIRST / _LAST */
 #include "semantic/car_groups.h"
 #include "semantic/port_cars.h"
 
@@ -288,7 +289,7 @@ void __attribute__((section(".text_800F26DC"))) worldSectionSetHeight(s32 id, s1
 {
     s32 k;
 
-    for (k = worldSectionFirstSurface[id]; k <= worldSectionLastSurface[id]; k++)
+    for (k = TM2_SECTION_FIRST(id); k <= TM2_SECTION_LAST(id); k++)
         if (worldSurfaces[k].section == id) {
             worldSurfaces[k].h[0] = value;
             worldSurfaces[k].h[1] = value;

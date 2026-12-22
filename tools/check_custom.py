@@ -238,6 +238,14 @@ with:
       (drop_armed 0), both through weaponDropItem kind 3. The pickup templates reach rand() only through retail's
       pickup code (the launcher, the drop), as a pickup's fire does.
 
+TM2_PORT_SURFACES (check 34, request 140, docs/MOD_SURFACES.md): worldSurfaces in port memory with room for
+TM2_MAX_SURFACES records, portSectionFirstSurface / portSectionLastSurface (70 bytes each); no relocation reaches the
+retail table, only portSectionRangesFromGrp reads the GRP's byte ranges and all 11 GRP loaders call it (all 11 RMP
+loaders portSurfacesClearTail); then on the disc's ICE.GRP / ICE.RMP: portSectionRangesFromGrp fills the 16-bit ranges,
+portSurfacesClearTail leaves the disc's 6300 bytes and zeros after them, eiffelTowerSetFallenSurfaces writes them (not the
+bytes), worldGroundHeightAt gives the disc's heights with every record moved past 255, and worldSectionSetHeight
+writes exactly its section's moved records. Check 24 (LA's ground) reads the 16-bit ranges when they are there.
+
 --negative-control on a build without the defines runs checks 1-3, 5, 6, 7, 8, 9, 10, 11, 12 and 13 as if they were
 there (they must fail).
 Exit status 0 = pass.
@@ -4649,9 +4657,22 @@ def check_fwy_ground(out):
             want_grp[first + i] = f + sum(len(L) for s, at, c, L in FWY_GROUND if at < f)
             want_grp[last + i] = l + sum(len(L) for s, at, c, L in FWY_GROUND if at <= l)
 
+    # request 140 (TM2_PORT_SURFACES): the ranges every reader uses are the 16-bit ones, filled from the GRP's
+    # bytes after a GRP load (portSectionRangesFromGrp); the GRP's own bytes stay as loaded
+    r16 = 'portSectionFirstSurface' in syms
+    if r16:
+        PF, PL = A('portSectionFirstSurface'), A('portSectionLastSurface')
+
+    def put_ranges(m, grp_bytes):
+        if r16:
+            for i in range(35):
+                m.wr(PF + 2 * i, 2, grp_bytes[first + i])
+                m.wr(PL + 2 * i, 2, grp_bytes[last + i])
+
     def grp_load(m):
         m.wr(A('terrainSectionCount'), 4, count)
         put(m, GRP, grp)
+        put_ranges(m, grp)
 
     stubs = {'routeLoadFwy': lambda m: None, 'viewSetBgColor': lambda m: None,
              'terrainLoadGrpFwy': grp_load, 'terrainLoadRmpFwy': lambda m: put(m, SURF, rmp)}
@@ -4661,6 +4682,16 @@ def check_fwy_ground(out):
     runs += 1
     got_rmp = bytes(m.rd(SURF + k, 1) for k in range(len(rmp)))
     got_grp = bytes(m.rd(GRP + k, 1) for k in range(len(grp)))
+    if r16:
+        if got_grp != bytes(grp):
+            bad.append('TM2_PORT_SURFACES: the GRP bytes changed (the 16-bit ranges are the ones moved)')
+        eff = bytearray(grp)
+        for i in range(35):
+            f16, l16 = m.rd(PF + 2 * i, 2), m.rd(PL + 2 * i, 2)
+            if f16 > 255 or l16 > 255:
+                bad.append('TM2_PORT_SURFACES: section %d range %d..%d past a byte' % (i, f16, l16))
+            eff[first + i], eff[last + i] = f16 & 0xFF, l16 & 0xFF
+        got_grp = bytes(eff)
     if got_grp != bytes(want_grp):
         diff = [k for k in range(len(grp)) if got_grp[k] != want_grp[k]]
         bad.append('GRP: %d bytes differ (first at +%#x: %d, want %d)' % (len(diff), diff[0], got_grp[diff[0]],
@@ -4681,6 +4712,7 @@ def check_fwy_ground(out):
         lm = LinkMips(img, {'memcpy': memcpy, 'sub_8013FC44': lambda m: math.isqrt(s32(m.r[4]) & 0x7FFFFFFF)})
         m = lm.m
         put(m, GRP, grp_bytes)
+        put_ranges(m, grp_bytes)
         put(m, SURF, rmp_bytes)
         res = []
         for p in points:
@@ -5981,6 +6013,199 @@ def check_team_locks(out):
     return good
 
 
+SURFACE_RETAIL = (0x801B0418, 225 * 28)                 # worldSurfaces, retail (its storage stays, unused)
+
+
+def check_surfaces(out, rows, relocs, callers, limits, defined=True):
+    """Request 140 (TM2_PORT_SURFACES, docs/MOD_SURFACES.md): the surface table in port memory with room for
+    TM2_MAX_SURFACES records and the 16-bit section ranges; no relocation of the link reaches the retail table, and
+    only portSectionRangesFromGrp reads the GRP's byte ranges; every GRP loader calls it, every RMP loader
+    portSurfacesClearTail. Then on the disc's ICE.GRP and ICE.RMP in LinkMips: portSectionRangesFromGrp fills the
+    16-bit ranges from the bytes; portSurfacesClearTail leaves the disc's 6300 bytes and zeros after them; eiffelTowerSetFallenSurfaces writes
+    them; with every record moved up past 255 (the bytes left as the disc has them, the records below cleared), the
+    link's worldGroundHeightAt gives the disc's heights on a grid, and worldSectionSetHeight writes exactly the
+    moved records of its section."""
+    import bisect
+    import math
+    import struct
+    from check_rollback import Image
+    from dmd_lod_dump import Disc, DEFAULT_BIN
+    img = Image(out)
+    syms = img.link.symbols
+    n_max = (limits or {}).get('surfaces', 225)
+    bad, runs = [], 0
+    need = ('worldSurfaces', 'portSectionFirstSurface', 'portSectionLastSurface', 'portSectionRangesFromGrp',
+            'worldSectionGrpFile', 'worldGroundHeightAt', 'worldSectionSetHeight', 'eiffelTowerSetFallenSurfaces',
+            'portSurfacesClearTail')
+    miss = [n for n in need if n not in syms and n not in img.sizes]
+    if miss:
+        print('34. request 140 surfaces -> FAIL: %s not in the link' % ', '.join(miss))
+        return False
+    A = lambda n: syms[n]['address']
+    addrs = sorted({s['address'] for s in syms.values()})
+
+    def room(name):
+        a = A(name)
+        nxt = next((x for x in addrs if x > a), None)
+        return (nxt - a) if nxt is not None else 1 << 30
+
+    SURF, PF, PL = A('worldSurfaces'), A('portSectionFirstSurface'), A('portSectionLastSurface')
+    if SURF < 0x80200000 or room('worldSurfaces') < 28 * n_max:
+        bad.append('worldSurfaces at %08X with %d bytes (want port memory, %d records)' % (
+            SURF, room('worldSurfaces'), n_max))
+    for n in ('portSectionFirstSurface', 'portSectionLastSurface'):
+        if room(n) < 70:
+            bad.append('%s has %d bytes (want 70)' % (n, room(n)))
+    starts = sorted(r[0] for r in rows)
+    fn_at = {r[0]: r[2] for r in rows}
+
+    def owner(a):
+        k = bisect.bisect_right(starts, a) - 1
+        return fn_at[starts[k]] if k >= 0 else '?'
+
+    # a relocatable link is shifted: the retail storage's own address in it from the address map (not the moved
+    # array's row), the byte ranges by their symbols
+    am = AddrMap.read(out / 'addrmap.tsv')
+    old = next((r[2] + SURFACE_RETAIL[0] - r[0] for r in am.rows
+                if r[0] <= SURFACE_RETAIL[0] < r[1] and r[1] - r[0] == r[3] - r[2]), None)
+    if old is None:
+        bad.append('the retail table\'s storage is not in the address map')
+        old = SURFACE_RETAIL[0]
+    SECTION_BYTES = ((A('worldSectionFirstSurface'), 35), (A('worldSectionLastSurface'), 35))
+    to_table, to_bytes = set(), set()
+    for p_c, rtype, v_c, item, sym in relocs:
+        if old <= v_c < old + SURFACE_RETAIL[1]:
+            to_table.add(owner(p_c))
+        if any(b <= v_c < b + n for b, n in SECTION_BYTES):
+            to_bytes.add(owner(p_c))
+    if to_table:
+        bad.append('the retail table is still reached from %s' % ' '.join(sorted(to_table)))
+    if to_bytes - {'portSectionRangesFromGrp'}:
+        bad.append('the byte ranges are still read by %s' % ' '.join(sorted(to_bytes - {'portSectionRangesFromGrp'})))
+    for fn, pre in (('portSectionRangesFromGrp', 'terrainLoadGrp'), ('portSurfacesClearTail', 'terrainLoadRmp')):
+        loaders = {n for n in img.sizes if n.startswith(pre)}
+        got = callers.get(fn, set())
+        if len(loaders) != 11 or got != loaders:
+            bad.append('%s called by %s (want the %d loaders %s)' % (
+                fn, ' '.join(sorted(got)) or 'nothing', len(loaders), ' '.join(sorted(loaders))))
+
+    disc = Disc(DEFAULT_BIN)
+    grp, rmp = disc.get('/TERRAIN/ICE.GRP'), disc.get('/TERRAIN/ICE.RMP')
+    GRP = A('worldSectionGrpFile')
+    first, last = A('worldSectionFirstSurface') - GRP, A('worldSectionLastSurface') - GRP
+
+    def put(m, base, data):
+        for k, b in enumerate(data):
+            m.wr(base + k, 1, b)
+
+    def memcpy(m):                      # a BIOS call (A0 table) in the link: no BIOS here
+        for k in range(m.r[6]):
+            m.wr(m.r[4] + k, 1, m.rd(m.r[5] + k, 1))
+        return m.r[4]
+
+    # after a GRP load (its copy is inlined lwl / lwr, which LinkMips lacks: the loaders' calls are checked above)
+    lm = LinkMips(img, {})
+    m = lm.m
+    put(m, GRP, grp)
+    for i in range(35):
+        m.wr(PF + 2 * i, 2, 0xBEEF)
+        m.wr(PL + 2 * i, 2, 0xBEEF)
+    lm.run('portSectionRangesFromGrp', (), steps=100000)
+    runs += 1
+    for i in range(35):
+        f16, l16 = m.rd(PF + 2 * i, 2), m.rd(PL + 2 * i, 2)
+        if (f16, l16) != (grp[first + i], grp[last + i]):
+            bad.append('after the GRP load section %d is %d..%d (the GRP %d..%d)' % (
+                i, f16, l16, grp[first + i], grp[last + i]))
+            break
+    lm.run('eiffelTowerSetFallenSurfaces', (), steps=10000)
+    runs += 1
+    for i in (13, 15):
+        if (m.rd(PF + 2 * i, 2), m.rd(PL + 2 * i, 2)) != (54, 66):
+            bad.append('eiffelTowerSetFallenSurfaces: section %d is %d..%d (want 54..66)' % (
+                i, m.rd(PF + 2 * i, 2), m.rd(PL + 2 * i, 2)))
+    if bytes(m.rd(GRP + k, 1) for k in range(len(grp))) != bytes(grp):
+        bad.append('the GRP bytes changed (the tower writes the 16-bit ranges)')
+
+    # after an RMP load's 6300 bytes: the rest cleared
+    put(m, SURF, bytes(rmp[:6300]) + b'\x55' * (28 * n_max - 6300))
+    lm.run('portSurfacesClearTail', (), steps=400000)
+    runs += 1
+    got = bytes(m.rd(SURF + k, 1) for k in range(28 * n_max))
+    if got != bytes(rmp[:6300]).ljust(28 * n_max, b'\0'):
+        bad.append('after portSurfacesClearTail the table is not the disc\'s 6300 bytes and zeros (first difference '
+                   'at record %d)' % (next(k for k in range(len(got)) if got[k] != (rmp[k] if k < 6300 else 0)) // 28))
+
+    # every record moved up past 255
+    count = 141                                             # ICE.RMP's surfaces (terrainLoadRmpIce)
+    shift = min(n_max - count, 371)
+    moved = bytearray(28 * n_max)
+    moved[28 * shift:28 * (shift + count)] = rmp[:28 * count]
+    ranges = [(grp[first + i], grp[last + i]) for i in range(35)]
+    ranges_moved = [(f + shift, l + shift) if f <= l else (f, l) for f, l in ranges]
+
+    def setup(table, rng):
+        lm = LinkMips(img, {'memcpy': memcpy, 'sub_8013FC44': lambda m: math.isqrt(s32(m.r[4]) & 0x7FFFFFFF)})
+        m = lm.m
+        put(m, GRP, grp)
+        put(m, SURF, table)
+        for i, (f, l) in enumerate(rng):
+            m.wr(PF + 2 * i, 2, f)
+            m.wr(PL + 2 * i, 2, l)
+        return lm, m
+
+    def heights(table, rng, points):
+        lm, m = setup(table, rng)
+        res = []
+        for p in points:
+            for k in range(3):
+                m.wr(0x801F8000 + 4 * k, 4, p[k] & 0xFFFFFFFF)
+            res.append(s32(lm.run('worldGroundHeightAt', (0x801F8000,), steps=4000000)))
+        return res
+
+    pts = [(x, y, z) for x in range(-8000, 8001, 2000) for y in range(-8000, 8001, 2000) for z in (150, 600)]
+    for k in range(count):                                  # by every surface: its origin and around it, above it
+        typ, w, l, x, y = rmp[28 * k], *struct.unpack_from('<hh', rmp, 28 * k + 4), \
+            *struct.unpack_from('<ii', rmp, 28 * k + 0x14)
+        top = max(struct.unpack_from('<4h', rmp, 28 * k + 0x0C)) + 60
+        for dx, dy in ((0, 0), (40, 40), (-40, 40), (40, -40), (-40, -40)):
+            pts.append((x + dx, y + dy, top))
+    old = heights(rmp[:28 * count].ljust(28 * n_max, b'\0'), ranges, pts)
+    new = heights(bytes(moved), ranges_moved, pts)
+    runs += 2 * len(pts)
+    diff = [(p, o, n) for p, o, n in zip(pts, old, new) if o != n]
+    if diff:
+        bad.append('%d of %d heights differ with the records past 255 (first %s: %d, the disc %d)' % (
+            len(diff), len(pts), diff[0][0], diff[0][2], diff[0][1]))
+    if len(set(old)) < 3:
+        bad.append('the grid finds only heights %s: no ground probed' % sorted(set(old)))
+
+    sec = max(range(35), key=lambda i: ranges[i][1] - ranges[i][0] if ranges[i][0] <= ranges[i][1] else -1)
+    lm, m = setup(bytes(moved), ranges_moved)
+    lm.run('worldSectionSetHeight', (sec, 777), steps=400000)
+    runs += 1
+    after = bytes(m.rd(SURF + k, 1) for k in range(28 * n_max))
+    f, l = ranges_moved[sec]
+    want = bytearray(moved)
+    hits = 0
+    for k in range(f, l + 1):
+        if struct.unpack_from('<h', moved, 28 * k + 2)[0] == sec:
+            struct.pack_into('<4h', want, 28 * k + 0x0C, 777, 777, 777, 777)
+            hits += 1
+    if after != bytes(want) or not hits:
+        d = [k // 28 for k in range(len(after)) if after[k] != want[k]]
+        bad.append('worldSectionSetHeight(%d) over %d..%d: %d records differ (first %s), %d of its own' % (
+            sec, f, l, len(set(d)), d[:1], hits))
+    good = not bad
+    print('34. request 140: the ground surfaces in port memory (%d records at %08X) and 16-bit section ranges (%d '
+          'runs): nothing reaches the retail table or the byte ranges but the GRP copy; GRP load, the tower, the '
+          'height search over records %d..%d (%d points, %d heights), the section height (%d records) -> %s' % (
+              n_max, SURF, runs, shift, shift + count - 1, len(pts), len(set(old)), hits, 'ok' if good else 'FAIL'))
+    for b in bad[:12]:
+        print('     ' + b)
+    return good
+
+
 def check(out, names, e0, defined=True, expect=False, limits=None):
     link = Link(out)
     rows, kinds = load_functions(out)
@@ -6013,6 +6238,7 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     dt_swoop = 'TM2_PORT_DT_SWOOP' in names or not defined
     team_locks = 'TM2_PORT_TEAM_LOCKS' in names or not defined
     human_wreck = 'TM2_PORT_HUMAN_WRECK' in names or not defined
+    surfaces = 'TM2_PORT_SURFACES' in names or not defined
 
     def port_fns(label, fns, rand_reach=True, allowed_rand=()):
         missing = sorted(n for n in fns if kinds.get(n) != 'port')
@@ -6630,6 +6856,9 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
                                                                 'portHumanWreckBurns': {'carWreckUpdate'},
                                                                 'portHumanWreckBreak': {'carWreckUpdate'}}) and ok
         ok = check_human_wreck(out) and ok                  # 33. request 126
+    if surfaces:
+        ok = port_fns('34. surfaces', ('portSectionRangesFromGrp', 'portSurfacesClearTail')) and ok
+        ok = check_surfaces(out, rows, relocs, callers, limits, defined) and ok    # 34. request 140
 
     bad = []
     for name, size in STORAGE.items():
@@ -6685,7 +6914,7 @@ def main():
         e0 = builds[-1] / 'source_reloc_e0' if builds else None
     relevant = names & (OUR_DEFINES | RENDER_DEFINES | {'TM2_PORT_DARK_TOOTH', 'TM2_PORT_DT_PLAYER',
                                                         'TM2_PORT_DT_SWOOP', 'TM2_PORT_TEAM_LOCKS',
-                                                        'TM2_PORT_HUMAN_WRECK'})
+                                                        'TM2_PORT_HUMAN_WRECK', 'TM2_PORT_SURFACES'})
     if not relevant and not a.negative_control:
         print('requests 42 / 46 / 47: no TM2_PORT_DARK_TOOTH / _DT_PLAYER / _VISUAL / _CAR_NUMBERS / _FAR_LOD / '
               '_FAR_DISTANCE / _RENDER_SLOTS in %s: nothing to check' % a.out)

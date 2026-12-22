@@ -37,6 +37,7 @@
 #include "semantic/car_numbers.h"
 #include "semantic/port_render_stats.h"
 #include "semantic/render_slots.h"
+#include "semantic/world_surfaces.h"   /* request 140: TM2_MAX_SURFACES, the 16-bit section ranges */
 #include "semantic/port_rollback.h"
 #include "semantic/port_far_lod.h"    /* request 98: struct TM2PortFarLodBudget */
 #include "semantic/port_mod_arena.h"  /* request 114: TM2PortArenaRules */
@@ -1533,6 +1534,14 @@ void *weaponMineObjects[TM2_MAX_MINE_OBJECTS] PORT_BSS = {0};
 /* Request 102 item 3: the effect sprites (48 bytes; fxSpriteFindFree), 25 per car (tsv group fxsprites+) */
 #if TM2_MAX_FX_SPRITES > TM2_RETAIL_FX_SPRITES
 unsigned char fxSprites[TM2_MAX_FX_SPRITES * 48] __attribute__((aligned(4))) PORT_BSS = {0};
+#endif
+/* Request 140 (TM2_PORT_SURFACES, docs/MOD_SURFACES.md): the ground surfaces (28 bytes, car_wheels.c TM2Surface),
+ * TM2_MAX_SURFACES of them (tsv group surfaces+), and each section's first and last surface as 16 bits (tsv
+ * one:surfaces+). Every GRP load fills the ranges from the GRP's bytes (portSectionRangesFromGrp). */
+#if TM2_MAX_SURFACES > TM2_RETAIL_SURFACES
+unsigned char worldSurfaces[TM2_MAX_SURFACES * 28] __attribute__((aligned(4))) PORT_BSS = {0};
+unsigned short portSectionFirstSurface[TM2_WORLD_SECTIONS] PORT_BSS = {0};
+unsigned short portSectionLastSurface[TM2_WORLD_SECTIONS] PORT_BSS = {0};
 #endif
 
 /* The five pair tables ([slot][slot], carPairsUpdate): the row stride is the slot limit. */
@@ -15699,5 +15708,33 @@ void PORT_TEXT portHumanWreckBreak(void *car)
     portHumanWreckFireOut(h);
 }
 #endif /* TM2_PORT_HUMAN_WRECK */
+
+#if TM2_MAX_SURFACES > TM2_RETAIL_SURFACES
+/* Request 140 (TM2_PORT_SURFACES): after a GRP load (LOAD_GRP, terrain_load_presets.c), each section's first and
+ * last surface from the GRP's bytes (worldSectionFirstSurface 801AAF92, worldSectionLastSurface 801AAFB5) into the
+ * 16-bit ranges every reader uses (TM2_SECTION_FIRST / _LAST, world_surfaces.h). A section without surfaces keeps
+ * its 1..0 (first > last), as the bytes have it. */
+extern unsigned char worldSectionFirstSurface[], worldSectionLastSurface[];
+void PORT_TEXT portSectionRangesFromGrp(void)
+{
+    int i;
+
+    for (i = 0; i < TM2_WORLD_SECTIONS; i++) {
+        portSectionFirstSurface[i] = worldSectionFirstSurface[i];
+        portSectionLastSurface[i] = worldSectionLastSurface[i];
+    }
+}
+
+/* Request 140: after an RMP load's 6300 bytes (LOAD_RMP, terrain_load.c / terrain_load_presets.c), records
+ * 225..TM2_MAX_SURFACES-1 cleared, so a mod arena's records never outlive it (the table is in the hash). */
+void PORT_TEXT portSurfacesClearTail(void)
+{
+    unsigned int *w = (unsigned int *)(worldSurfaces + 28 * TM2_RETAIL_SURFACES);
+    int i;
+
+    for (i = 0; i < 7 * (TM2_MAX_SURFACES - TM2_RETAIL_SURFACES); i++)
+        w[i] = 0;
+}
+#endif /* TM2_PORT_SURFACES */
 
 #endif /* TM2_PORT_VARIANT */

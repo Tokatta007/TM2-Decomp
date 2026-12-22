@@ -3,6 +3,7 @@
 /* humanCars is declared below with this file's own record view. */
 #define TM2_OWN_CAR_ARRAYS
 #include "semantic/cars.h"
+#include "semantic/world_surfaces.h"   /* request 140: TM2_MAX_SURFACES, TM2_SECTION_FIRST / _LAST */
 #include "semantic/settings.h"
 #include "semantic/car_groups.h"
 #include "semantic/port_cars.h"
@@ -135,7 +136,7 @@ extern void routeLoadFwy(void), terrainLoadGrpFwy(void), terrainLoadRmpFwy(void)
 #define TM2_PORT_FWY_GROUND             /* request 112's first name */
 #endif
 #ifdef TM2_PORT_FWY_GROUND
-extern u8 worldSurfaces[];                /* RMP surfaces, 28 bytes each (car_wheels.c TM2Surface), 225 records */
+extern u8 worldSurfaces[];                /* RMP surfaces, 28 bytes each (car_wheels.c TM2Surface), TM2_MAX_SURFACES */
 extern u8 worldSectionFirstSurface[];     /* section -> first surface */
 extern u8 worldSectionLastSurface[];      /* section -> last surface */
 extern s32 terrainSectionCount;           /* GRP section count */
@@ -391,12 +392,12 @@ void __attribute__((section(".port_text"))) portFwyGroundAdd(void)
     add = 0;
     for (g = portFwyGroundTable; g[0] >= 0 && groups < 8; g += 4 + 8 * g[1]) {
         grp[groups] = g;
-        at[groups] = worldSectionLastSurface[g[0]];
+        at[groups] = TM2_SECTION_LAST(g[0]);
         n[groups] = g[1];
         add += g[1];
         groups++;
     }
-    if (128 + add > 225)
+    if (128 + add > TM2_MAX_SURFACES)
         return;
     dst = 128 + add;
     for (k = 127; k >= 0; k--) {
@@ -431,20 +432,20 @@ void __attribute__((section(".port_text"))) portFwyGroundAdd(void)
         }
     }
     for (i = 0; i < terrainSectionCount; i++) {
-        f = worldSectionFirstSurface[i];
-        l = worldSectionLastSurface[i];
+        f = TM2_SECTION_FIRST(i);
+        l = TM2_SECTION_LAST(i);
         if (f > l)
             continue;                               /* no surfaces (1..0) */
         x = 0;
         for (j = 0; j < groups; j++)
             if (at[j] < f)
                 x += n[j];
-        worldSectionFirstSurface[i] = f + x;
+        TM2_SECTION_FIRST(i) = f + x;
         x = 0;
         for (j = 0; j < groups; j++)
             if (at[j] <= l)
                 x += n[j];
-        worldSectionLastSurface[i] = l + x;
+        TM2_SECTION_LAST(i) = l + x;
     }
 }
 #endif

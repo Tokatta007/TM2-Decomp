@@ -1,5 +1,6 @@
 /* Small game helpers (800F..800F range). Names stay address-based. */
 #include "semantic/cars.h"
+#include "semantic/world_surfaces.h"   /* request 140: TM2_SECTION_FIRST / _LAST */
 #include "semantic/port_cars.h"   /* request 49: portStartPlacedMark */
 #include "semantic/car_numbers.h"   /* request 70: portCarProfileStep, portCarProfileCamera */
 #ifdef TM2_PORT_DT_PLAYER
@@ -174,7 +175,7 @@ void __attribute__((section(".text_800F25F4"))) worldSectionAddHeight(s32 id, s3
 {
     s32 k;
 
-    for (k = worldSectionFirstSurface[id]; k <= worldSectionLastSurface[id]; k++)
+    for (k = TM2_SECTION_FIRST(id); k <= TM2_SECTION_LAST(id); k++)
         if (worldSurfaces[k].section == id) {
             worldSurfaces[k].h[0] += value;
             worldSurfaces[k].h[1] += value;

@@ -1,5 +1,6 @@
 /* Game helpers (800F..8011 range). Names stay address-based. */
 #include "semantic/cars.h"
+#include "semantic/world_surfaces.h"   /* request 140: TM2_SECTION_FIRST / _LAST */
 #include "semantic/port_humans.h"   /* HUMANS16_PLAN.md H3: local feedback (retail's calls without the define) */
 
 #define HREC(p) ((struct TM2HumanRecord *)(p))
@@ -100,7 +101,7 @@ void __attribute__((section(".text_800F20C8"))) worldSectionDisable(s32 id)
     worldSections[id].y = 32000;
     worldSectionLengths[0][id] = 0;
     worldSectionLengths[1][id] = 0;
-    for (k = worldSectionFirstSurface[id]; k <= worldSectionLastSurface[id]; k++)
+    for (k = TM2_SECTION_FIRST(id); k <= TM2_SECTION_LAST(id); k++)
         if (worldSurfaces[k].section == id)
             worldSectionPolyReset(k);
     aiRouteRemoveSectionNodes(id);
