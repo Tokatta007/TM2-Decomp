@@ -13,10 +13,12 @@ typedef unsigned int u32;
  * The file is read into the shared scratch buffer fileioWorkBuffer and copied out.
  *
  * .RMP: ground surfaces, 6300 bytes = 225 x 28-byte TM2Surface records into
- *       worldSurfaces; sets the surface count terrainSurfaceCount and D_80180AD0.
+ *       worldSurfaces (TM2_MAX_SURFACES records with TM2_PORT_SURFACES, request 140: still 6300 bytes copied); sets the surface count terrainSurfaceCount and D_80180AD0.
  *       (FWY/DISH/ICE.RMP are in terrain_load.c.)
  * .GRP: 6036 bytes into worldSectionGrpFile; sets the count terrainSectionCount.
  */
+
+#include "semantic/world_surfaces.h"   /* request 140: TM2_MAX_SURFACES */
 
 extern u8 *fileioWorkBuffer;              /* file scratch buffer */
 #pragma tm2_absolute fileioWorkBuffer
@@ -47,16 +49,35 @@ extern char strTerrainSwampGrp[];           /* "TERRAIN\SWAMP.GRP" */
 extern char strTerrainCybGrp[];           /* "TERRAIN\CYB.GRP" */
 extern char strTerrainSroofGrp[];           /* "TERRAIN\SROOF.GRP" */
 
+#if TM2_MAX_SURFACES > TM2_RETAIL_SURFACES
+/* request 140 (TM2_PORT_SURFACES): the game's 6300 bytes, then records 225.. cleared (no earlier arena's left) */
+#define LOAD_RMP(count, extra, name)                           \
+    terrainSurfaceCount = (count);                                      \
+    D_80180AD0 = (extra);                                      \
+    fileioLoadFileIntoRam(fileioWorkBuffer, name);                   \
+    __builtin_memcpy(worldSurfaces, fileioWorkBuffer, 6300);          \
+    portSurfacesClearTail()
+#else
 #define LOAD_RMP(count, extra, name)                           \
     terrainSurfaceCount = (count);                                      \
     D_80180AD0 = (extra);                                      \
     fileioLoadFileIntoRam(fileioWorkBuffer, name);                   \
     __builtin_memcpy(worldSurfaces, fileioWorkBuffer, 6300)
+#endif
 
+#if TM2_MAX_SURFACES > TM2_RETAIL_SURFACES
+/* request 140 (TM2_PORT_SURFACES): the 16-bit section ranges from the GRP's bytes after each load */
+#define LOAD_GRP(count, name)                                  \
+    terrainSectionCount = (count);                                      \
+    fileioLoadFileIntoRam(fileioWorkBuffer, name);                   \
+    __builtin_memcpy(worldSectionGrpFile, fileioWorkBuffer, 6036);    \
+    portSectionRangesFromGrp()
+#else
 #define LOAD_GRP(count, name)                                  \
     terrainSectionCount = (count);                                      \
     fileioLoadFileIntoRam(fileioWorkBuffer, name);                   \
     __builtin_memcpy(worldSectionGrpFile, fileioWorkBuffer, 6036)
+#endif
 
 /* @801007A0: LAVA.RMP, 206 surfaces (track loader arenaLoadAmazonia) */
 void __attribute__((section(".text_801007A0"))) terrainLoadRmpLava(void) { LOAD_RMP(206, 0, strTerrainLavaRmp); }

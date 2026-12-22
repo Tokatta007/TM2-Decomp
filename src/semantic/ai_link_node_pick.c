@@ -1,5 +1,6 @@
 /* Game code (800E..8010 range). Names stay address-based. */
 #include "semantic/cars.h"
+#include "semantic/world_surfaces.h"   /* request 140: TM2_SECTION_FIRST / _LAST */
 #include "semantic/car_groups.h"
 #include "semantic/port_balance.h"  /* request 91 item 3 (BALANCE.md 20) */
 
@@ -65,7 +66,7 @@ latch:
             w->f26 = newv;
             if (w->on != 0) {
 check:
-                if (w->surface < worldSectionFirstSurface[slot] || w->surface > worldSectionLastSurface[slot]) {
+                if (w->surface < TM2_SECTION_FIRST(slot) || w->surface > TM2_SECTION_LAST(slot)) {
 copy:
                     w->h = w->f26;
                 }

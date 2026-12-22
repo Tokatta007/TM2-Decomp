@@ -15,11 +15,22 @@ extern char strTerrainFwyRmp[];           /* "TERRAIN\FWY.RMP" */
 extern char strTerrainDishRmp[];           /* "TERRAIN\DISH.RMP" */
 extern char strTerrainIceRmp[];           /* "TERRAIN\ICE.RMP" */
 
+#include "semantic/world_surfaces.h"
+#if TM2_MAX_SURFACES > TM2_RETAIL_SURFACES
+/* request 140 (TM2_PORT_SURFACES): the game's 6300 bytes, then records 225.. cleared (no earlier arena's left) */
+#define LOAD_RMP(count, extra, name)                           \
+    terrainSurfaceCount = (count);                                      \
+    D_80180AD0 = (extra);                                      \
+    fileioLoadFileIntoRam(fileioWorkBuffer, name);                   \
+    __builtin_memcpy(worldSurfaces, fileioWorkBuffer, 6300);          \
+    portSurfacesClearTail()
+#else
 #define LOAD_RMP(count, extra, name)                           \
     terrainSurfaceCount = (count);                                      \
     D_80180AD0 = (extra);                                      \
     fileioLoadFileIntoRam(fileioWorkBuffer, name);                   \
     __builtin_memcpy(worldSurfaces, fileioWorkBuffer, 6300)
+#endif
 
 /* @80100488: FWY.RMP, 128 surfaces */
 void __attribute__((section(".text_80100488"))) terrainLoadRmpFwy(void) { LOAD_RMP(128, 0, strTerrainFwyRmp); }

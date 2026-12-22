@@ -20,6 +20,7 @@
  *   5. humans in the air turning hard lose speed in proportion;
  *   6. carGroundEffects. */
 #include "semantic/cars.h"
+#include "semantic/world_surfaces.h"   /* request 140: TM2_SECTION_FIRST / _LAST */
 #ifdef TM2_PORT_HAZARDS
 #include "semantic/port_hazards.h"   /* request 38 (ARENA_SWITCHES.md) */
 #endif
@@ -572,8 +573,8 @@ u8 __attribute__((section(".text_800EDBA8"))) carWheelProbe(TM2Wheels *c, TM2Whe
     i = w->kind;
     /* (s16): loads the byte straight into a full register (a plain
      * u8 -> s32 assignment costs an andi here). */
-    n = (s16)worldSectionFirstSurface[i];
-    last = worldSectionLastSurface[i];
+    n = (s16)TM2_SECTION_FIRST(i);
+    last = TM2_SECTION_LAST(i);
     for (i = n; i <= last; i++)
         if (carWheelOverSurface(c, w, i))
             hit = 1;
@@ -953,8 +954,8 @@ s32 __attribute__((section(".text_800EF340"))) worldGroundHeightAt(s32 *pos)
         c.w[0].h = z0;
         memcpy(c.w[0].pos, pos, 12);
         c.w[0].on = 0;
-        i = (s16)worldSectionFirstSurface[kind];
-        last = worldSectionLastSurface[kind];
+        i = (s16)TM2_SECTION_FIRST(kind);
+        last = TM2_SECTION_LAST(kind);
         for (; i <= last; i++)
             if (carWheelOverSurface(&c, &c.w[0], i))
                 found = 1;

@@ -2,6 +2,7 @@
  * table clears and one-line wrappers. Names stay address-based. */
 #define TM2_OWN_CAR_ARRAYS /* aiCars declared below with its own view */
 #include "semantic/cars.h"
+#include "semantic/world_surfaces.h"   /* request 140: TM2_SECTION_FIRST / _LAST */
 #include "semantic/settings.h"
 #include "semantic/car_groups.h"
 #ifdef TM2_PORT_HUMANS
@@ -339,10 +340,8 @@ s32 __attribute__((section(".text_8011EBE0"))) carPairDistance(s32 i, s32 j)
 /* @800F600C */
 void __attribute__((section(".text_800F600C"))) eiffelTowerSetFallenSurfaces(void)
 {
-    worldSectionFirstSurface[13] = 54;
-    worldSectionLastSurface[13] = 66;
-    worldSectionFirstSurface[15] = 54;
-    worldSectionLastSurface[15] = 66;
+    TM2_SECTION_SET(13, 54, 66);         /* request 140: the 16-bit ranges with TM2_PORT_SURFACES */
+    TM2_SECTION_SET(15, 54, 66);
 }
 
 /* @801002E8 */
