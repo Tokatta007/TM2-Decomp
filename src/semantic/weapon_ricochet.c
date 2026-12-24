@@ -58,6 +58,7 @@ extern s32 soundStop(s32);
 #define DISTANCE(l, r) (MAX(ABS((l)[0] - (r)[0]), MAX(ABS((l)[1] - (r)[1]), ABS((l)[2] - (r)[2]))) >> 3)
 #define SHOT weaponRicochetPool.shots[i]
 #define POS(p) ((p)->pos)
+#include "semantic/port_balance.h"   /* request 142: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"
 /* request 41 bit 18 (BALANCE.md 12.6): the owner only once the shot has been outside his box */
@@ -103,8 +104,12 @@ void __attribute__((section(".text_8010CC54"))) weaponRicochetUpdate(void)
             continue;
         (&SHOT)->life = SHOT.life - 1;
         idle = 0;
+#ifdef TM2_PORT_BALANCE
+        SHOT.power = portBalanceRicochetPower(SHOT.life);   /* request 142 bit 2: 15..30 */
+#else
         SHOT.power = (400 - SHOT.life) / 20;
         SHOT.power = SHOT.power < 7 ? 7 : SHOT.power;
+#endif
         ang[0] = 0;
         ang[1] = 0;
         ang[2] = SHOT.obj->rot[2];
@@ -169,7 +174,7 @@ void __attribute__((section(".text_8010CC54"))) weaponRicochetUpdate(void)
         for (j = 0; j < count0; j++) {
             lookup = humanCarObject(j);
             car = humanCarGet(j);
-            if (HUMAN(car)->stats.hp > 0 && (lookup->id != SHOT.owner || OWNER_HIT(SHOT.life < 398, HUMAN(car)->motion.pos))
+            if (HUMAN(car)->stats.hp > 0 && (lookup->id != SHOT.owner || OWNER_HIT(SHOT.life < TM2_BALPC_NUM(TM2_BALPC_N_RICO_OWNER, 398), HUMAN(car)->motion.pos))
                 && DISTANCE(POS(SHOT.obj), HUMAN(car)->motion.pos) < 20) {
                 EXPLODE;
                 weaponApplyHit(lookup->id, 0, 0, SHOT.power, SHOT.vel, SHOT.owner);

@@ -42,6 +42,7 @@ extern void humanCarPlaceAtStart(struct TM2HumanRecord *human);
 #include "semantic/car_sound.h"   /* request 33-3 (CAR_GROUPS.md 12) */
 #endif
 #include "semantic/car_numbers.h"   /* request 73: TM2_SPECIAL_NUM (a mod car's flame length) */
+#include "semantic/port_balance.h"   /* request 142 bit 9: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 extern void weaponSlamStateInit(struct TM2CarWeapons *weapons);
 extern void weaponDropsReset(void);
 extern void weaponsRoundReset(void);
@@ -298,7 +299,8 @@ s16 __attribute__((section(".text_8010A5F0"))) weaponFlameStart(void *car, u8 hu
     p[0] = pos[0];
     p[1] = pos[1];
     p[2] = pos[2];
-    weaponFlameEmitters[n].timer = TM2_SPECIAL_NUM(human ? HREC(car)->slot : AI(car)->slot, TM2_SPN_LIFE, 50);
+    weaponFlameEmitters[n].timer = TM2_SPECIAL_NUM(human ? HREC(car)->slot : AI(car)->slot, TM2_SPN_LIFE,
+                                                   TM2_BALPC_NUM(TM2_BALPC_N_FLAME, 50));   /* request 142 bit 9: 60 */
     q = weaponFlameEmitters[n].wpos;
     q[0] = t->pos[0] + pos[0];
     q[1] = t->pos[1] + pos[1];

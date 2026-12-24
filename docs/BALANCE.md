@@ -2244,3 +2244,57 @@ Not tested in game. To test: Vanilla Plus, fire Grasshopper's special with no ca
 during the hop: no damage; again after a leap that ends in the air, and within half a second of a landing; a ram
 a second after the landing does damage. Online, with a player destroyed and waiting to
 respawn ahead of her, the leap takes another car.
+
+## 33. Request 142 (2026-12-24): the 1997 PC release's rules (`portBalancePC`)
+
+A third word, `portBalancePC` (`TM2_BALPC_*`, `port_balance.h`), holds the PC release's rules, one bit each, for a
+"Vanilla PC" mode and its own balancing rows. Every number was read from the PC release and converted to the PS1's
+frames at 20 fps (the PC runs a match at 20 fps, 3 ticks a frame: "PC n ticks" = n / 3 frames). As the other words:
+the port writes it, `portBalanceLatch` copies it at `roundStart` (`portBalancePCLive`), it is port memory (in the
+rollback snapshot and hash), and with it 0 every gate gives retail's number. Under `TM2_PORT_BALANCE` only.
+
+| Bit | Rule | PS1 (function) | With the bit |
+|---|---|---|---|
+| 0 | Physics: the PC's smoothing | `mathBlendAngle` 80156B8C, `mathBlendValue` 80156C70: `v + ((v*p + t*(100-p))/100 - v) * rate / 30` | `v + (t - v) * k * ticks / 100` (ticks: the frame's 60ths, 3 at 20 fps), at least 1 unit toward the target; k from p: 98 -> 1, 95 -> 3, 90 -> 5, 80 -> 9, 75 -> 11, 70 -> 13, 60 -> 3 (Dark Tooth's head, the one caller of 60), 40 -> 20. p 85 (`screenCardDraw`) and 92 (`wheelSinkUpdate`), each one caller, keep the PS1's blend until their PC values are known |
+| 1 | Ground fires catch sooner | `groundFiresUpdate` 8010C160: ignites from age 21 | from age 7 (the PC's 20 ticks) |
+| 2 | Ricochet: owner safe 3 s, harder | `weaponRicochetUpdate` 8010CC54: a human owner hittable at life < 398; power (400 - life) / 20, at least 7 | at life <= 340; every bomb's power (400 - life) * 30 / 400, at least 15. A computer owner's window (< 396) as retail |
+| 3 | Warthog's recharge | `portBalancePeriod` (`weaponTick`): 700 | 1200 (the PC gives Warthog Hammerhead's) |
+| 4 | Shield | `weaponFireEnergyAttack` 801046FC: 60 frames | `portBalancePCShield` frames (0 = 180, at most 32767), latched as `portBalancePCShieldLive` |
+| 5 | Arcs: no end hit | `weaponArcsDraw` 801084D8: 10 at count 39 and at 0 | only at 39, the connect (the taser and the arena's lightning) |
+| 6 | Grasshopper's leap | `weaponHomingLeapInit` 8010EF44 (cone 682), `weaponHomingLeapUpdate` 8010F520 (homing after 8, damage 15, any contact ends it) | cone 512, homing after 2, damage 20, only a contact byte of 2 or more ends it (and makes the cancel explosion); on Hong Kong a target within 3200 of the middle on x and y is picked only above z 1064 (`portBalancePCLeapPick`) |
+| 7 | Machine-gun range | `bulletSpawn` 800D7A4C: life 12 (players), 15 (computer cars); `bulletsMove` 800D7E30: 4 hit sub-steps | 15 and 20 (in place of bit 9's quarter when both are set); 8 sub-steps, the world test still at the middle one |
+| 8 | Twister's tornado | `weaponFireSpecial` 80105A7C case 0xA0: 0x53 | 100 |
+| 9 | Thumper's flame | `weaponFlameStart` 8010A5F0: 50 | 60 |
+| 10 | Shadow's coffin | case 0xD0: 100 frames, 0x42 a frame | 80 frames, 90 a frame (a mod car's own numbers, request 73, still win) |
+| 11 | Invisibility | `weaponInvisibilityUpdate` 8010DE54: hidden at 95, shown at 25 | hidden at 112, shown at 8 (the sparks before 112 and after 8) |
+| 12 | Napalm | `weaponFireNapalm` 800DA190: rate 7 | 15 for a player's (owner < 50), 7 for a computer car's; mega napalm unchanged |
+| 13 | Computer cars fire less | `aiCarSetupProfile` 800D3C7C: 15 x difficulty, 100 for Sweet Tooth, Minion, Dark Tooth; `weaponsRoundReset` 80108CF0: interval (80 - 4 x level) >> difficulty; `aiCarStart` 800FFEFC: both cooldowns 50 | 12 x difficulty, 80 for the three (the bonuses after it as retail); (300 - 4 x level) / 3 >> min(difficulty, 2); 40 |
+| 14 | Computer cars put out fires sooner | `carThrottleSteer` 800DD304: 120 / 60 / 30 by difficulty | 40 / 20 / 20 |
+
+`TM2_BALPC_ALL` (0x7FFE) is bits 1..14: Vanilla PC. Bit 0 is the Physics match setting.
+
+**How:** the numbers go through `TM2_BALPC_NUM(what, retail)` (`portBalancePCNum`, retail's number without
+`TM2_PORT_BALANCE`); the rest through `portBalancePCBlend`, `portBalanceRicochetPower`, `portBalancePCLeapPick`,
+`portBalancePCLeapEnds`, and `portBalancePeriod` / `portBalanceGunLife` / `portBalanceLeapDamage`. No port function
+calls `rand()`, so the stream is retail's in every mode.
+
+**Bit 13 reads the port's word, not the latched one:** the computer cars are bound and started (`carBindAiSlot`:
+`aiCarStart`, `aiCarSetupProfile`) before a match's first `roundStart`, and `roundStart` restarts only the humans.
+So `aiCarSetupProfile` and `aiCarStart` read `portBalancePC` itself (`portBalancePCAiFire`); the port keeps the
+word for the whole match. The interval (`weaponsRoundReset`) runs after the latch and reads the latched word.
+
+**With Vanilla Plus:** the words are independent. Where both change one number, the PC's wins: bit 7 over bit 9
+(range). Bit 6 and Vanilla Plus bit 7 both give the leap 20. Vanilla Plus bit 18 (the ricochet's owner box) still
+applies on top of bit 2's window.
+
+**Open points:** the PC values for p 85 and 92 (bit 0); whether the Hong Kong rule measures the target's position
+from the origin (as built) or the jumper's; whether the PC's first delay is both cooldowns (as built) or one.
+
+**Retail and the word 0:** unchanged. The three retail builds are byte-identical.
+
+**Checked:** `tools/check_balance.py` G37: the callers of the new functions; the latch; a LinkMips run of
+`portBalancePCNum` (every `what`, each bit alone, every other bit set), `portBalancePCBlend` (k by p, the minimum
+step, a large difference, 3 and 5 ticks), `portBalanceRicochetPower`, `portBalancePCLeapPick` / `Ends`, and the
+Warthog and gun-life cases.
+
+Not tested in game.

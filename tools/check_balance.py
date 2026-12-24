@@ -149,6 +149,15 @@ directory):
      bit 7 only; a marked Grasshopper (in the air or in the grace) takes no ram damage (bit 7), any other car or a
      clear bit takes it; the landing starts the grace (TM2_BAL_HOP_GRACE, 30) unless her leap is active and hers;
      each frame on the ground after takes the step's ticks off it, down to 0.
+   Request 142 (BALANCE.md 33, the third word portBalancePC / portBalancePCLive):
+   - G37 the PC release's rules: the callers of portBalancePCNum, portBalancePCBlend (mathBlendAngle and
+     mathBlendValue, once each), portBalanceRicochetPower, portBalancePCLeapPick (twice: the players' and the
+     computer cars' loops), portBalancePCLeapEnds (twice: the end test and its explosion) and portBalancePCAiFire;
+     portBalanceLatch copies the word and the shield; the source keeps Warthog's 1200 in portBalancePeriod; run in
+     LinkMips: every number with its bit alone, every other bit and none (aiCarStart's delay from the port's word),
+     the latch's shield (0 -> 180, past 32767 -> 32767), the blend's k by p, its step (at least 1, a large
+     difference, 3 and 5 ticks) and the PS1's blend left for a p with no k, the ricochet's power, Hong Kong's pick
+     (3200 / 1064, other levels), the contact byte, and the bullets' life with bit 7, Vanilla Plus bit 9, both.
 3. Source: the helpers' block in port_variant_arrays.c has no rand( call (comments stripped); the ten functions that
    size the drop records and mine objects (and the port's PORT_DROPS) use TM2_MAX_DROPS / TM2_MAX_MINE_OBJECTS /
    the live macros, no literal 25 / 23 / 24 left.
@@ -239,6 +248,16 @@ CALLERS = {
     'portBalanceBoomerangBack': {'weaponProjectileUpdate', 'weaponProjectileSteer'},
     # request 139 (bit 7)
     'portBalanceHopFire': {'weaponFireSpecial'},
+    # request 142 (portBalancePC)
+    'portBalancePCNum': {'groundFiresUpdate', 'weaponRicochetUpdate', 'weaponFireEnergyAttack', 'weaponHomingLeapInit',
+                         LEAP, 'bulletsMove', 'weaponFireSpecial', 'weaponFlameStart', 'weaponInvisibilityUpdate',
+                         'weaponFireNapalm', 'aiCarStart', 'carThrottleSteer'},
+    'portBalancePCAiFire': {'aiCarSetupProfile', 'portBalancePCNum'},
+    'portBalancePCBlend': {'mathBlendAngle', 'mathBlendValue'},
+    'portBalancePCBlendK': {'portBalancePCBlend'},
+    'portBalanceRicochetPower': {'weaponRicochetUpdate'},
+    'portBalancePCLeapPick': {'weaponHomingLeapInit'},
+    'portBalancePCLeapEnds': {LEAP},
     'portBalanceHopLanded': {'carWheelsUpdate'},
     # request 101 (bit 29)
     'portBalanceRouteNearest': {'carNearestRoutePoint'},
@@ -287,6 +306,9 @@ EXPECTED = {
     'weaponFireSpecial',
     # request 139
     'carWheelsUpdate',
+    # request 142
+    'groundFiresUpdate', 'weaponHomingLeapInit', 'weaponFlameStart', 'weaponInvisibilityUpdate', 'weaponFireNapalm',
+    'aiCarStart', 'carThrottleSteer', 'mathBlendAngle', 'mathBlendValue', 'aiCarSetupProfile', 'weaponsRoundReset',
     # request 102 item 3
     'fxExplosion6', 'fxExplosion12', 'fxExplosion24', 'fxExplosion48', 'fxExplosion96', 'fxExplosion192', 'fxSmokeBurstPink', 'fxSmokeBurstRed',
 }
@@ -1156,6 +1178,30 @@ def check(out, defined=True):
     report('2. G36 Grasshopper\'s special air time (bit 7): no ram damage from the fire until no wheel is in the air '
            '(MIPS run)', bad)
 
+    # G37 (request 142)
+    bad = []
+    for fn, gate, want in (('mathBlendAngle', 'portBalancePCBlend', 1), ('mathBlendValue', 'portBalancePCBlend', 1),
+                           ('weaponRicochetUpdate', 'portBalanceRicochetPower', 1),
+                           ('weaponHomingLeapInit', 'portBalancePCLeapPick', 2), (leap, 'portBalancePCLeapEnds', 2),
+                           ('aiCarSetupProfile', 'portBalancePCAiFire', 1)):
+        flow = flow_of(fn)
+        if not flow:
+            bad.append('no ' + fn)
+            continue
+        bad += list(flow.problems)
+        if len(gate_calls(flow, gate)) != want:
+            bad.append('%s: %s x%d (want %d)' % (fn, gate, len(gate_calls(flow, gate)), want))
+    latch = strip_comments(c_body(ROOT / 'src/semantic/port_variant_arrays.c', 'portBalanceLatch'))
+    if 'portBalancePCLive = portBalancePC;' not in latch or 'portBalancePCShieldLive =' not in latch:
+        bad.append('portBalanceLatch does not copy portBalancePC and the shield')
+    period = strip_comments(c_body(ROOT / 'src/semantic/port_variant_arrays.c', 'portBalancePeriod'))
+    if not re.search(r'portBalancePCLive & TM2_BALPC_WARTHOG\)\s*\{\s*if \(TM2_SPECIAL_TYPE\([^;]*\) == 0x40\)\s*'
+                     r'return 1200;', period):
+        bad.append('portBalancePeriod: no Warthog 1200 with TM2_BALPC_WARTHOG')
+    bad += pc_rules_run(out, link, sizes)
+    report('2. G37 the PC release\'s rules (portBalancePC bits 0..14): every number with its bit only, the PC\'s '
+           'smoothing step, the ricochet, the leap, the bullets (MIPS run)', bad)
+
     # 3. source
     bad = []
     pva = (ROOT / 'src/semantic/port_variant_arrays.c').read_text(encoding='utf-8')
@@ -1886,6 +1932,151 @@ def ricochet_keep_run(out, link, sizes):
             want = 1 if slot < 0 and live2 & bit else 0
             if got != want:
                 bad.append('portBalanceRicochetKeep(%d), word 2 %X = %d (want %d)' % (slot, live2, got, want))
+    return bad
+
+
+def pc_rules_run(out, link, sizes):
+    """G37, request 142: the PC rules' port functions in check_custom's LinkMips (timerGetFrameTicks and gameGetLevel
+    stubbed): portBalancePCNum for every `what` (the bit alone, every other bit, clear), the latch, portBalancePCBlend
+    (k by p, the minimum step, a large difference, 3 and 5 ticks), portBalanceRicochetPower, portBalancePCLeapPick /
+    Ends and portBalanceGunLife."""
+    need = ('portBalancePCNum', 'portBalancePCAiFire', 'portBalancePCBlend', 'portBalancePCBlendK',
+            'portBalanceRicochetPower', 'portBalancePCLeapPick', 'portBalancePCLeapEnds', 'portBalanceGunLife',
+            'portBalanceLatch', 'portBalancePC', 'portBalancePCLive', 'portBalancePCShield', 'portBalancePCShieldLive',
+            'portBalanceLive')
+    miss = [n for n in need if n not in sizes and n not in link.symbols]
+    if miss:
+        return ['not in the link: ' + ', '.join(miss)]
+    from check_rollback import Image
+    from check_custom import LinkMips
+    img = Image(out)
+    hdr = (ROOT / 'include/semantic/port_balance.h').read_text(encoding='utf-8')
+    num = lambda n: int(re.search(r'#define %s\s+(0x[0-9A-Fa-f]+|\d+)' % n, hdr).group(1), 0)
+    bit = {n: num('TM2_BALPC_' + n) for n in ('PHYSICS', 'FIRES', 'RICOCHET', 'WARTHOG', 'SHIELD', 'ARCS', 'LEAP',
+                                             'GUNS', 'TORNADO', 'FLAME', 'COFFIN', 'INVIS', 'NAPALM', 'AI_FIRE',
+                                             'AI_DOUSE')}
+    bad = []
+    if num('TM2_BALPC_ALL') != sum(bit.values()) - bit['PHYSICS']:
+        bad.append('TM2_BALPC_ALL is not bits 1..14')
+    sym = lambda n: link.symbols[n]['address']
+    s32 = lambda v: v - (1 << 32) if v & 0x80000000 else v
+    ticks, level = [3], [7]
+    stubs = {'timerGetFrameTicks': lambda m: ticks[0], 'gameGetLevel': lambda m: level[0]}
+
+    def lm_with(live, word=0, shield=180):
+        lm = LinkMips(img, stubs)
+        lm.m.wr(sym('portBalancePCLive'), 4, live)
+        lm.m.wr(sym('portBalancePC'), 4, word)
+        lm.m.wr(sym('portBalancePCShieldLive'), 4, shield)
+        lm.m.wr(sym('portBalanceLive'), 4, 0)
+        return lm
+
+    # portBalancePCNum: (what, retail, bit, the PC's); the port's word for AI_DELAY
+    cases = [('FIRE_AGE', 21, 'FIRES', 7), ('RICO_OWNER', 398, 'RICOCHET', 341), ('SHIELD', 60, 'SHIELD', 222),
+             ('LEAP_CONE', 682, 'LEAP', 512), ('LEAP_AGE', 8, 'LEAP', 2), ('TORNADO', 0x53, 'TORNADO', 100),
+             ('FLAME', 50, 'FLAME', 60), ('COFFIN_LIFE', 100, 'COFFIN', 80), ('COFFIN_SPEED', 0x42, 'COFFIN', 90),
+             ('INVIS', 95, 'INVIS', 112), ('INVIS', 25, 'INVIS', 8), ('INVIS', 26, 'INVIS', 9),
+             ('INVIS', 120, 'INVIS', 120), ('NAPALM', 7, 'NAPALM', 15), ('AI_DELAY', 50, 'AI_FIRE', 40),
+             ('DOUSE', 120, 'AI_DOUSE', 40), ('DOUSE', 60, 'AI_DOUSE', 20), ('DOUSE', 30, 'AI_DOUSE', 20),
+             ('GUN_STEPS', 4, 'GUNS', 8)]
+    for what, retail, b, pc in cases:
+        w = num('TM2_BALPC_N_' + what)
+        mask = bit[b]
+        for live, word, on in ((mask, 0, what != 'AI_DELAY'), (0xFFFFFFFF & ~mask, 0, False), (0, 0, False),
+                               (0, mask, what == 'AI_DELAY'), (0xFFFFFFFF, 0xFFFFFFFF & ~mask, what != 'AI_DELAY')):
+            got = s32(lm_with(live, word, 222).run('portBalancePCNum', (w, retail)))
+            want = pc if on else retail
+            if got != want:
+                bad.append('portBalancePCNum(%s, %d), live %X word %X = %d (want %d)' % (what, retail, live, word,
+                                                                                         got, want))
+    got = s32(lm_with(0xFFFFFFFF).run('portBalancePCNum', (99, 1234)))
+    if got != 1234:
+        bad.append('portBalancePCNum(99, 1234) = %d (want 1234)' % got)
+
+    # the latch: the word and the shield (0 -> 180, past 32767 -> 32767)
+    for shield, want_s in ((0, 180), (90, 90), (-5, 180), (50000, 32767)):
+        lm = LinkMips(img, stubs)
+        lm.m.wr(sym('portBalancePC'), 4, 0x5A5A)
+        lm.m.wr(sym('portBalancePCShield'), 4, shield & 0xFFFFFFFF)
+        lm.run('portBalanceLatch', ())
+        live, sl = lm.m.rd(sym('portBalancePCLive'), 4), s32(lm.m.rd(sym('portBalancePCShieldLive'), 4))
+        if live != 0x5A5A or sl != want_s:
+            bad.append('portBalanceLatch, shield %d: live %X, shield %d (want 5A5A, %d)' % (shield, live, sl, want_s))
+
+    # bit 0: the blend
+    def cdiv(a, b):
+        q = abs(a) // abs(b)
+        return q if (a < 0) == (b < 0) else -q
+    ktab = {98: 1, 95: 3, 90: 5, 80: 9, 75: 11, 70: 13, 60: 3, 40: 20}
+    outp = 0x801FE000
+    for p in (98, 95, 92, 90, 85, 80, 75, 70, 60, 40, 50, 0, 100):
+        k = s32(lm_with(bit['PHYSICS']).run('portBalancePCBlendK', (p,)))
+        if k != ktab.get(p, 0):
+            bad.append('portBalancePCBlendK(%d) = %d (want %d)' % (p, k, ktab.get(p, 0)))
+    for value, target, p, t in ((0, 1000, 90, 3), (1000, 0, 90, 3), (0, 10, 98, 3), (0, -10, 98, 3), (5, 5, 90, 3),
+                                (0, 1000, 40, 5), (-2000000, 3000000, 70, 5), (0, 1000, 85, 3), (100, 99, 95, 3)):
+        ticks[0] = t
+        for live in (bit['PHYSICS'], 0, 0xFFFFFFFF & ~bit['PHYSICS']):
+            lm = lm_with(live)
+            lm.m.wr(outp, 4, 0x12345678)
+            r = s32(lm.run('portBalancePCBlend', (value, target, p, outp)))
+            k = ktab.get(p, 0) if live & bit['PHYSICS'] else 0
+            if k == 0:
+                if r != 0 or lm.m.rd(outp, 4) != 0x12345678:
+                    bad.append('portBalancePCBlend(%d, %d, %d), live %X: %d (want 0, out untouched)' % (
+                        value, target, p, live, r))
+                continue
+            d = target - value
+            s = cdiv(d, 100) * k * t + cdiv((d - 100 * cdiv(d, 100)) * k * t, 100)
+            if s == 0 and d != 0:
+                s = 1 if d > 0 else -1
+            got = s32(lm.m.rd(outp, 4))
+            if r != 1 or got != value + s:
+                bad.append('portBalancePCBlend(%d, %d, %d) at %d ticks = %d, %d (want 1, %d)' % (
+                    value, target, p, t, r, got, value + s))
+    ticks[0] = 3
+
+    # bit 2: the ricochet's power
+    for life in (400, 399, 380, 341, 200, 1, 0):
+        for live in (bit['RICOCHET'], 0):
+            got = s32(lm_with(live).run('portBalanceRicochetPower', (life,)))
+            want = max(15, (400 - life) * 30 // 400) if live else max(7, (400 - life) // 20)
+            if got != want:
+                bad.append('portBalanceRicochetPower(%d), live %X = %d (want %d)' % (life, live, got, want))
+
+    # bit 6: Hong Kong's pick and the contact byte
+    posp = 0x801FE010
+    for lvl, pos, live, want in ((8, (0, 0, 500), bit['LEAP'], 0), (8, (0, 0, 1065), bit['LEAP'], 1),
+                                 (8, (3200, -3200, 0), bit['LEAP'], 0), (8, (3201, 0, 0), bit['LEAP'], 1),
+                                 (8, (0, -3201, 0), bit['LEAP'], 1), (8, (0, 0, 1064), bit['LEAP'], 0),
+                                 (7, (0, 0, 0), bit['LEAP'], 1), (8, (0, 0, 0), 0, 1),
+                                 (8, (0, 0, 0), 0xFFFFFFFF & ~bit['LEAP'], 1)):
+        level[0] = lvl
+        lm = lm_with(live)
+        for i, v in enumerate(pos):
+            lm.m.wr(posp + 4 * i, 4, v & 0xFFFFFFFF)
+        got = s32(lm.run('portBalancePCLeapPick', (posp,)))
+        if got != want:
+            bad.append('portBalancePCLeapPick(%s) level %d, live %X = %d (want %d)' % (pos, lvl, live, got, want))
+    level[0] = 7
+    for c in (0, 1, 2, 3):
+        for live in (bit['LEAP'], 0):
+            got = s32(lm_with(live).run('portBalancePCLeapEnds', (c,)))
+            want = int(c >= 2) if live else int(c != 0)
+            if got != want:
+                bad.append('portBalancePCLeapEnds(%d), live %X = %d (want %d)' % (c, live, got, want))
+
+    # bit 7 (and Vanilla Plus bit 9): the bullets' life
+    hb = (ROOT / 'include/semantic/port_balance.h').read_text(encoding='utf-8')
+    range9 = int(re.search(r'#define TM2_BAL_GUN_RANGE\s+(0x[0-9A-Fa-f]+)', hb).group(1), 16)
+    for life in (12, 15):
+        for live, v9, want in ((bit['GUNS'], 0, {12: 15, 15: 20}[life]), (0, range9, {12: 15, 15: 19}[life]),
+                               (bit['GUNS'], range9, {12: 15, 15: 20}[life]), (0, 0, life)):
+            lm = lm_with(live)
+            lm.m.wr(sym('portBalanceLive'), 4, v9)
+            got = s32(lm.run('portBalanceGunLife', (life,)))
+            if got != want:
+                bad.append('portBalanceGunLife(%d), PC %X, word %X = %d (want %d)' % (life, live, v9, got, want))
     return bad
 
 

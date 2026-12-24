@@ -302,9 +302,9 @@ void __attribute__((section(".text_8010DE54"))) weaponInvisibilityUpdate(void)
             carBodyObjectHide(st->type);
 #endif
         }
-        if (st->weapons.invis_timer == 95)
+        if (st->weapons.invis_timer == TM2_BALPC_NUM(TM2_BALPC_N_INVIS, 95))     /* request 142 bit 11: 112 */
             car->visible = 0;
-        if (st->weapons.invis_timer == 25) {
+        if (st->weapons.invis_timer == TM2_BALPC_NUM(TM2_BALPC_N_INVIS, 25)) {   /* request 142 bit 11: 8 */
 #ifdef TM2_PORT_TEX_SHARED
             clutAnimFadeIn(portTexFadeId(st->slot, st->type), 0);   /* request 32 step 4 / 33-1 */
 #else
@@ -318,7 +318,8 @@ void __attribute__((section(".text_8010DE54"))) weaponInvisibilityUpdate(void)
             car->visible = 1;
         }
         st->weapons.invis_timer--;
-        if (st->weapons.invis_timer >= 95 || st->weapons.invis_timer < 26) {
+        if (st->weapons.invis_timer >= TM2_BALPC_NUM(TM2_BALPC_N_INVIS, 95)
+            || st->weapons.invis_timer < TM2_BALPC_NUM(TM2_BALPC_N_INVIS, 26)) {
             pad = car->pos;
             v = mathJitterPos(pad, 0x333, 0x333, 0x333);
             if (viewGetSplitMode() == 0)

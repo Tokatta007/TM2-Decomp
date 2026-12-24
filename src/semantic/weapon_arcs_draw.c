@@ -237,6 +237,7 @@ extern void fxSmokeC12(s32 *, s32);
 extern void fxExplosion12(s32 *, u8 flag);
 extern void carApplyDamage(s32, s32, s32 *, s32, s32);
 extern void AddPrim(void *, void *);
+#include "semantic/port_balance.h"   /* request 142: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"   /* request 41 bit 16 (BALANCE.md 12.4) */
 #endif
@@ -405,7 +406,12 @@ void __attribute__((section(".text_801084D8"))) weaponArcsDraw(u8 **ctx, s32 vie
         if (weaponArcs[i].target >= 0 && weaponArcs[i].count == 39)
             carApplyDamage(weaponArcs[i].target, TM2_SPECIAL_NUM(weaponArcs[i].source, TM2_SPN_DAMAGE, 10), 0, 2,
                            weaponArcs[i].source);
+#ifdef TM2_PORT_BALANCE
+        /* request 142 bit 5: the PC's arc hits once, at the connect */
+        if (weaponArcs[i].target >= 0 && weaponArcs[i].count == 0 && !(portBalancePCLive & TM2_BALPC_ARCS))
+#else
         if (weaponArcs[i].target >= 0 && weaponArcs[i].count == 0)
+#endif
             carApplyDamage(weaponArcs[i].target, TM2_SPECIAL_NUM(weaponArcs[i].source, TM2_SPN_DAMAGE, 10), 0, 2,
                            weaponArcs[i].source);
 #ifdef TM2_PORT_ROLLBACK

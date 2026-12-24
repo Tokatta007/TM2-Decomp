@@ -182,6 +182,64 @@
 #define TM2_BAL2_MINE_SECONDS 15      /* bits 2, 3: the seconds when portBalanceMineSeconds is 0 */
 #define TM2_BAL2_MINE_MAX_SECONDS 3600 /* bits 2, 3: portBalanceMineSeconds above this counts as this */
 
+/* portBalancePC bits (request 142, BALANCE.md 33): the 1997 PC release's rules, one bit each, converted to the PS1's
+ * frames at 20 fps (the PC runs a match at 20 fps, 3 ticks a frame). Latched with portBalance (portBalancePCLive),
+ * the same rules: 0 = retail, put the word in the ruleset hash next to portBalance and portBalance2. */
+#define TM2_BALPC_PHYSICS     0x0001  /* bit 0: mathBlendAngle / mathBlendValue step toward the target by k * ticks
+                                         / 100 of the way a frame, at least 1 unit (the PC's smoothing), k from the
+                                         caller's p (portBalancePCBlendK); a p with no k keeps the PS1's blend */
+#define TM2_BALPC_FIRES       0x0002  /* bit 1: a ground fire ignites cars once its age passes 6 frames (retail 20) */
+#define TM2_BALPC_RICOCHET    0x0004  /* bit 2: a human's own ricochet bomb can hit him at life <= 340 (3 s; retail
+                                         < 398); every bomb's power (400 - life) * 30 / 400, at least 15 (retail
+                                         (400 - life) / 20, at least 7) */
+#define TM2_BALPC_WARTHOG     0x0008  /* bit 3: Warthog's (0x40) recharge 1200 (retail 700) */
+#define TM2_BALPC_SHIELD      0x0010  /* bit 4: the energy shield lasts portBalancePCShield frames (0 = 180; retail 60) */
+#define TM2_BALPC_ARCS        0x0020  /* bit 5: an arc (the taser, the arena's lightning) hits once, at the connect
+                                         (retail: again at its end) */
+#define TM2_BALPC_LEAP        0x0040  /* bit 6: Grasshopper's leap: cone 512 (retail 682), homing after 2 frames (8),
+                                         damage 20 (15), only a contact of 2 or more ends it (any); Hong Kong: near
+                                         the middle only targets above z 1064 (portBalancePCLeapPick) */
+#define TM2_BALPC_GUNS        0x0080  /* bit 7: a bullet's life 15 for a player, 20 for a computer car (retail 12, 15),
+                                         and 8 hit sub-steps a frame (4) */
+#define TM2_BALPC_TORNADO     0x0100  /* bit 8: Twister's tornado 100 frames (retail 0x53) */
+#define TM2_BALPC_FLAME       0x0200  /* bit 9: Thumper's flame 60 frames (retail 50) */
+#define TM2_BALPC_COFFIN      0x0400  /* bit 10: Shadow's coffin 80 frames at 90 a frame (retail 100 at 0x42) */
+#define TM2_BALPC_INVIS       0x0800  /* bit 11: invisibility fades over its first and last 8 frames (retail 25) */
+#define TM2_BALPC_NAPALM      0x1000  /* bit 12: a player's napalm steers at rate 15 (retail 7; computer cars 7) */
+#define TM2_BALPC_AI_FIRE     0x2000  /* bit 13: computer cars fire less: 12 x difficulty (15), 80 for Sweet Tooth,
+                                         Minion and Dark Tooth (100); interval (300 - 4 x level) / 3 >> min(difficulty,
+                                         2) (retail (80 - 4 x level) >> difficulty); first delays 40 (50) */
+#define TM2_BALPC_AI_DOUSE    0x4000  /* bit 14: computer cars put out fires sooner: 40 / 20 / 20 frames by difficulty
+                                         (retail 120 / 60 / 30) */
+#define TM2_BALPC_ALL         0x7FFE  /* Vanilla PC: bits 1..14 (bit 0 is the Physics match setting) */
+#define TM2_BALPC_SHIELD_FRAMES 180   /* bit 4: the shield when portBalancePCShield is 0 (9 s) */
+#define TM2_BALPC_SHIELD_MAX  32767   /* bit 4: portBalancePCShield above this counts as this (a short) */
+
+/* portBalancePCNum's `what` (request 142): each a number the game already keeps; the PC's value with its bit, else
+ * the caller's `retail` */
+#define TM2_BALPC_N_FIRE_AGE    1     /* bit 1: groundFiresUpdate's "too young" age, 21 -> 7 */
+#define TM2_BALPC_N_RICO_OWNER  2     /* bit 2: a human owner hittable at life below this, 398 -> 341 */
+#define TM2_BALPC_N_SHIELD      3     /* bit 4: the shield's life, 60 -> portBalancePCShield */
+#define TM2_BALPC_N_LEAP_CONE   4     /* bit 6: the leap's cone, 682 -> 512 */
+#define TM2_BALPC_N_LEAP_AGE    5     /* bit 6: frames before the leap homes, 8 -> 2 */
+#define TM2_BALPC_N_TORNADO     6     /* bit 8: 0x53 -> 100 */
+#define TM2_BALPC_N_FLAME       7     /* bit 9: 50 -> 60 */
+#define TM2_BALPC_N_COFFIN_LIFE 8     /* bit 10: 100 -> 80 */
+#define TM2_BALPC_N_COFFIN_SPEED 9    /* bit 10: 0x42 -> 90 */
+#define TM2_BALPC_N_INVIS       10    /* bit 11: the invisibility timer's marks, 95 -> 112, 25 -> 8, 26 -> 9 */
+#define TM2_BALPC_N_NAPALM      11    /* bit 12: a player's napalm rate, 7 -> 15 */
+#define TM2_BALPC_N_AI_DELAY    13    /* bit 13: aiCarStart's first delays, 50 -> 40 (the port's word, not the latched) */
+#define TM2_BALPC_N_DOUSE       14    /* bit 14: 120 -> 40, 60 -> 20, 30 -> 20 */
+#define TM2_BALPC_N_GUN_STEPS   15    /* bit 7: bulletsMove's sub-steps, 4 -> 8 */
+#define TM2_BALPC_LEAP_LEVEL    8     /* bit 6: Hong Kong */
+#define TM2_BALPC_LEAP_NEAR     3200  /* bit 6: within this of the arena's middle (portBalancePCLeapPick) ... */
+#define TM2_BALPC_LEAP_HIGH     1064  /* ... only a target whose z is above this */
+#ifdef TM2_PORT_BALANCE
+#define TM2_BALPC_NUM(what, retail) portBalancePCNum((what), (retail))
+#else
+#define TM2_BALPC_NUM(what, retail) (retail)
+#endif
+
 /* The numbers (BALANCE.md 3) */
 #define TM2_BAL_BOOMERANG_CATCH 20      /* bit 28: the catch distance (the source's DISTANCE, 8 position units: 160);
                                          retail's steering removes the boomerang inside it */
@@ -269,6 +327,10 @@ extern int portBalanceMineTicks;    /* this round's limit in 60ths of a second (
 extern unsigned int portBalanceMineStep;    /* the last step (timerFrameCount) the mines' clocks ran */
 extern int portBalanceMineAge[];    /* [TM2_MAX_DROPS] bit 2: a mine's 60ths of a second since it was laid */
 extern int portBalanceMineOrphan[]; /* [TM2_MAX_DROPS] bit 3: since its owner was first seen destroyed (0 = not yet) */
+extern int portBalancePC;           /* request 142: the port's PC rules (TM2_BALPC_*), 0 = retail */
+extern int portBalancePCLive;       /* its copy for this round (portBalanceLatch), written by the C */
+extern int portBalancePCShield;     /* request 142: the port's shield frames for bit 4 (0 = 180) */
+extern int portBalancePCShieldLive; /* this round's (portBalanceLatch), written by the C */
 #ifdef __cplusplus
 }
 #endif
@@ -293,12 +355,26 @@ extern int portBalanceMineOrphan[]; /* [TM2_MAX_DROPS] bit 3: since its owner wa
 #pragma tm2_absolute portBalanceMineStep
 #pragma tm2_absolute portBalanceMineAge
 #pragma tm2_absolute portBalanceMineOrphan
+#pragma tm2_absolute portBalancePC
+#pragma tm2_absolute portBalancePCLive
+#pragma tm2_absolute portBalancePCShield
+#pragma tm2_absolute portBalancePCShieldLive
 #ifdef __cplusplus
 extern "C" {
 #endif
 /* .port_text (port_variant_arrays.c); none of them calls rand(). Each returns the retail value (or does nothing)
  * when its bit is clear. */
 extern void portBalanceLatch(void);                  /* roundStart: the switches of this round */
+extern int  portBalancePCNum(int what, int retail);  /* request 142: the PC's number for `what` (TM2_BALPC_N_*) with
+                                                        its bit, else `retail` */
+extern int  portBalancePCAiFire(void);              /* request 142: aiCarSetupProfile: 1 = bit 13 (the port's word:
+                                                        the cars are set up before the first roundStart) */
+extern int  portBalancePCBlend(int value, int target, int pct, int *out); /* request 142 bit 0: mathBlendAngle /
+                                                        Value: 1 = *out is the PC's step, 0 = the PS1's blend */
+extern int  portBalancePCBlendK(int pct);           /* request 142 bit 0: the PC's k for the PS1's p, 0 = none */
+extern int  portBalanceRicochetPower(int life);     /* request 142 bit 2: a ricochet bomb's power at `life` */
+extern int  portBalancePCLeapPick(int *pos);        /* request 142 bit 6: 0 = the leap may not pick a target at pos */
+extern int  portBalancePCLeapEnds(int contact);     /* request 142 bit 6: 1 = the leap's contact byte ends it */
 extern int  portBalancePickupPass(int kind);         /* request 124: 1 = a shot passes this hit (portBalance2 bit 0
                                                         and a pickup id 401..480), else 0 (the caller's retail filter) */
 extern void portBalanceMineClock(void);              /* request 127: weaponDropsUpdate, once a step: bits 2, 3

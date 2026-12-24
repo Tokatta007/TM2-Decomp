@@ -3,6 +3,7 @@
  * The old draft truncated actor pointers where the raw truncates timer values.
  */
 #include "semantic/cars.h"   /* u8..u32, TM2Object, TM2HumanRecord / TM2AIRecord */
+#include "semantic/port_balance.h"   /* request 142 bit 1: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 
 /* Burning-effect record (fxFlameBurning); writing 0 to the halfword +0xC
  * ends it. */
@@ -85,7 +86,7 @@ void groundFiresUpdate(void)
             }
             continue;
         }
-        if ((short)AREA.field_4 < 21)
+        if ((short)AREA.field_4 < TM2_BALPC_NUM(TM2_BALPC_N_FIRE_AGE, 21))   /* request 142 bit 1: 7 */
             continue;
 
         {

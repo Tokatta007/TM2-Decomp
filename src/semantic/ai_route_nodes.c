@@ -1,6 +1,9 @@
 /* Game code (mixed). Names stay address-based. */
 #include "semantic/weapons.h"
 #include "semantic/car_numbers.h"   /* request 70: TM2_CAR_DEFAULT_TOP_SPEED (a mod car's own top speed) */
+#ifdef TM2_PORT_BALANCE
+#include "semantic/port_balance.h"   /* request 142 bit 13: computer cars fire less */
+#endif
 extern void aiSetSegmentSpeed(struct TM2AIRecord *ai, unsigned char mode);
 
 #define AI(p) ((struct TM2AIRecord *)(p))
@@ -107,6 +110,21 @@ void __attribute__((section(".text_800D3C7C"))) aiCarSetupProfile(struct TM2AIRe
         ai->weapons.fire_chance = 100;
         break;
     }
+#ifdef TM2_PORT_BALANCE
+    /* request 142 bit 13 (BALANCE.md 33): the PC's 12 x difficulty (15) and 80 for Sweet Tooth, Minion and Dark
+       Tooth (100); the bonuses below as retail */
+    if (portBalancePCAiFire()) {
+        switch (SETUP_TYPE(ai)) {
+        case 0x10: case 0xE0: case 0xF0:
+            ai->weapons.fire_chance = 80;
+            break;
+        case 0x20: case 0x30: case 0x40: case 0x50: case 0x60: case 0x70: case 0x80: case 0x90:
+        case 0xA0: case 0xB0: case 0xC0: case 0xD0:
+            ai->weapons.fire_chance -= b * 3;
+            break;
+        }
+    }
+#endif
 #ifdef TM2_PORT_SPECIAL_PROFILE
     portSpecialAiTables(ai);    /* request 73: a pickup template's or the profile's slot-0 weights */
 #endif
