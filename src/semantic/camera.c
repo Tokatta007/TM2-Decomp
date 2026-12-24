@@ -16,6 +16,7 @@
  * percentages kept per frame: mathEase and mathEaseAngle return
  * (cur * p + target * (100 - p)) / 100, the second for angles (wrapping). */
 #include <stddef.h>
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #include <libgte.h>
 
 #include "semantic/cars.h"   /* TM2HumanRecord (cam_* fields), TM2AIRecord */
@@ -197,7 +198,7 @@ void __attribute__((section(".text_80102CC4"))) viewChaseCamera(struct TM2HumanR
     vec[0] = c->cam_look[0] - c->cam_pos[0];
     vec[1] = c->cam_look[1] - c->cam_pos[1];
     vec[2] = c->cam_look[2] - c->cam_pos[2];
-    d = sub_8013FC44(vec[0] * vec[0] + vec[1] * vec[1]);
+    d = TM2_DIST2(vec[0], vec[1]);
     if (vec[1] == 0)
         vec[1] = 1;
     if (d == 0)
@@ -270,7 +271,7 @@ void __attribute__((section(".text_8010353C"))) viewFixedCameraTrack(struct TM2H
     v.vx = c->cam_look[0] - c->cam_pos[0];
     v.vy = c->cam_look[1] - c->cam_pos[1];
     v.vz = c->cam_look[2] - c->cam_pos[2];
-    d = sub_8013FC44(v.vx * v.vx + v.vy * v.vy);
+    d = TM2_DIST2(v.vx, v.vy);
     if (!v.vy)
         v.vy = 1;
     if (!d)

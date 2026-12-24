@@ -1,4 +1,5 @@
 #include "semantic/weapons.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"   /* request 40 (BALANCE.md) */
 #endif
@@ -22,7 +23,7 @@ extern s32 GsGetWorkBase_0(void);
 #define CONTACT(i) \
     dx = TARGET_OBJ->pos[0] - state->wheel[i].pos[0]; \
     dy = TARGET_OBJ->pos[1] - state->wheel[i].pos[1]; \
-    distance = sub_8013FC44(dx * dx + dy * dy); \
+    distance = TM2_DIST2(dx, dy); \
     if (distance < geometry->crush_range) { \
         flags->crush_contact = 1; \
         state->wheel[i].crush = geometry->crush_peak - geometry->crush_peak * distance / geometry->crush_range / 2; \

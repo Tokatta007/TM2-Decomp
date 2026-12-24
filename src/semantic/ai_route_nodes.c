@@ -1,5 +1,6 @@
 /* Game code (mixed). Names stay address-based. */
 #include "semantic/weapons.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #include "semantic/car_numbers.h"   /* request 70: TM2_CAR_DEFAULT_TOP_SPEED (a mod car's own top speed) */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"   /* request 142 bit 13: computer cars fire less */
@@ -355,7 +356,7 @@ void __attribute__((section(".text_800F763C"))) aiChooseNextNode(struct TM2AIRec
     }
     d[0] = aiRouteNodes[DRV(ai)->node_next].x - aiRouteNodes[DRV(ai)->node].x;
     d[1] = aiRouteNodes[DRV(ai)->node_next].y - aiRouteNodes[DRV(ai)->node].y;
-    DRV(ai)->next_dist = sub_8013FC44(d[0] * d[0] + d[1] * d[1]);
+    DRV(ai)->next_dist = TM2_DIST2(d[0], d[1]);
     if (d[1] == 0)
         d[1] = 1;
     DRV(ai)->next_heading = ratan2(d[0], d[1]);

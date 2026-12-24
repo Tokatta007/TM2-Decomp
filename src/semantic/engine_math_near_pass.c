@@ -33,6 +33,7 @@ extern s32 D_80180E04, D_80180E08, audioCdVolume, D_80180E10, audioMusicVolumeCa
 extern s32 D_80180E1C, audioSfxVolumeCap, audioVolumeClampMax, audioVolumeClampMin, audioMasterVolume, soundNoiseClock;
 extern s32 soundReservedVoices, D_80180E3C, D_80180E44, soundMVolResultPtr;
 #include "semantic/spu_voices.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"   /* request 142 bit 0 (BALANCE.md 33): the PC's smoothing */
 #endif
@@ -79,7 +80,7 @@ void __attribute__((section(".text_801544FC"))) mathNormalizeVec(s32 *in, s32 *o
 {
     s32 len;
 
-    len = sub_8013FC44(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]);
+    len = TM2_DIST3(in[0], in[1], in[2]);
     if (len > 0) {
         out[0] = (in[0] << 12) / len;
         out[1] = (in[1] << 12) / len;

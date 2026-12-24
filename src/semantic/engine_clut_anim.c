@@ -48,6 +48,7 @@ typedef struct {
 } TM2ClutAnim;
 
 #include "semantic/port_cars.h"   /* pool limits (players.h), TM2_POOL_LIVE */
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 extern TM2ClutDef clutAnimDefs[TM2_MAX_CLUT_ANIM_DEFS];
 extern TM2ClutAnim clutAnimRunning[TM2_MAX_CLUT_ANIMS];
 extern s32 clutAnimLastIndex;
@@ -1079,7 +1080,7 @@ void __attribute__((section(".text_8014B504"))) debrisBreakModel(TM2Obj *obj, u8
                         d[0] = target[0] - s->obj->pos[0];
                         d[1] = target[1] - s->obj->pos[1];
                         d[2] = target[2] - s->obj->pos[2];
-                        VectorNormal(d, n);
+                        TM2_VEC_NORMAL(d, n);
                         t = n[0] * 3;
                         s->vel[0] = (speed * t) >> 12;
                         t = n[1] * 3;

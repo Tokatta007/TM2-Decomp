@@ -1,5 +1,6 @@
 /* Game code (car contacts and tracking). Names stay address-based. */
 #include "semantic/cars.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #include "semantic/car_groups.h"
 #include "semantic/car_specials.h"   /* request 35: TM2_SPECIAL_TYPE */
 #include "semantic/port_humans.h"   /* HUMANS16_PLAN.md H3: local feedback (retail's calls without the define) */
@@ -309,7 +310,7 @@ u8 human;
             node = &AI(t)->motion;
         dx = node->pos[0] - m->pos[0];
         dy = node->pos[1] - m->pos[1];
-        c->target_dist = sub_8013FC44(dx * dx + dy * dy);
+        c->target_dist = TM2_DIST2(dx, dy);
         if (c->target_dist < 4320)
             c->active = 1;
         else

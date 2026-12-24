@@ -2,6 +2,7 @@
 /* humanCars / aiCars are declared below with this file's own record views. */
 #define TM2_OWN_CAR_ARRAYS
 #include "semantic/cars.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #ifdef TM2_PORT_HAZARDS
 #include "semantic/port_hazards.h"   /* request 38 (ARENA_SWITCHES.md) */
 #endif
@@ -322,7 +323,7 @@ void __attribute__((section(".text_8011EDD0"))) demoWatchNextAiCar(void)
             dx = aiCars[viewWatchedAiCar].pos[0] - humanCars[0].pos[0];
             dy = aiCars[viewWatchedAiCar].pos[1] - humanCars[0].pos[1];
             dz = aiCars[viewWatchedAiCar].pos[2] - humanCars[0].pos[2];
-            humanCars[0].cam_rot[0] = -ratan2(dz, sub_8013FC44(dx * dx + dy * dy));
+            humanCars[0].cam_rot[0] = -ratan2(dz, TM2_DIST2(dx, dy));
             humanCars[0].cam_rot[1] = 0;
             humanCars[0].cam_rot[2] = ratan2(dx, dy);
         }

@@ -39,6 +39,7 @@
 #include "semantic/render_slots.h"
 #include "semantic/world_surfaces.h"   /* request 140: TM2_MAX_SURFACES, the 16-bit section ranges */
 #include "semantic/movers.h"   /* request 141: portMovers, portMoverCount */
+#include "semantic/big_arena.h"   /* request 143: portDist2 / portDist3 / portVecNormal */
 #include "semantic/port_rollback.h"
 #include "semantic/port_far_lod.h"    /* request 98: struct TM2PortFarLodBudget */
 #include "semantic/port_mod_arena.h"  /* request 114: TM2PortArenaRules */
@@ -10838,7 +10839,7 @@ void PORT_TEXT portBalanceLeapPush(void)
     d[2] = 0;
     if (d[0] == 0 && d[1] == 0)
         d[1] = 1;
-    VectorNormal(d, n);
+    TM2_VEC_NORMAL(d, n);   /* request 143 */
     carKnockBack(car, h, n, p);
 }
 
@@ -15900,5 +15901,116 @@ struct TM2PortMover *PORT_TEXT portMoverFind(struct TM2Object *obj)
     return 0;
 }
 #endif /* TM2_PORT_MOVERS */
+
+#ifdef TM2_PORT_BIG_ARENA
+/* Request 143 (big_arena.h, BIG_ARENA.md): sums of squares in 64 bits, as hi:lo pairs of 32-bit words so no
+ * compiler helper is called. Integer math only, the same on every machine (the results are in the online state). */
+extern int sub_8013FC44(int);              /* SquareRoot0 */
+extern int VectorNormal(int *in, int *out);
+
+/* *hi:*lo = a * a, for any 32-bit a (16-bit halves: a^2 = ah^2 << 32 + 2 ah al << 16 + al^2). */
+static void PORT_TEXT portSquare64(unsigned int a, unsigned int *hi, unsigned int *lo)
+{
+    unsigned int ah = a >> 16, al = a & 0xFFFF;
+    unsigned int mid = ah * al;
+    unsigned int l = al * al;
+    unsigned int t = l + (mid << 17);
+
+    *hi = ah * ah + (mid >> 15) + (t < l);
+    *lo = t;
+}
+
+/* *hi:*lo += d * d. */
+static void PORT_TEXT portAddSquare64(int d, unsigned int *hi, unsigned int *lo)
+{
+    unsigned int h, l, t;
+
+    portSquare64(d < 0 ? 0u - (unsigned int)d : (unsigned int)d, &h, &l);
+    t = *lo + l;
+    *hi += h + (t < l);
+    *lo = t;
+}
+
+/* The root of hi:lo: SquareRoot0's answer below 2^31 (retail's), else the exact floor root, bit by bit. */
+static int PORT_TEXT portRoot64(unsigned int hi, unsigned int lo)
+{
+    unsigned int r, c, sh, sl;
+    int b;
+
+    if (hi == 0 && lo < 0x80000000u)
+        return sub_8013FC44((int)lo);
+    r = 0;
+    for (b = 31; b >= 0; b--) {
+        c = r | (1u << b);
+        portSquare64(c, &sh, &sl);
+        if (sh < hi || (sh == hi && sl <= lo))
+            r = c;
+    }
+    return (int)r;   /* at most about 3.7e9 for 32-bit positions; under 2^31 for anything under 1.2e9 apart */
+}
+
+int PORT_TEXT portDist2(int dx, int dy)
+{
+    unsigned int hi = 0, lo = 0;
+
+    portAddSquare64(dx, &hi, &lo);
+    portAddSquare64(dy, &hi, &lo);
+    return portRoot64(hi, lo);
+}
+
+int PORT_TEXT portDist3(int dx, int dy, int dz)
+{
+    unsigned int hi = 0, lo = 0;
+
+    portAddSquare64(dx, &hi, &lo);
+    portAddSquare64(dy, &hi, &lo);
+    portAddSquare64(dz, &hi, &lo);
+    return portRoot64(hi, lo);
+}
+
+/* hdpIsPtInSphere's test: dx^2 + dy^2 + dz^2 < r2. Below 2^31 this is retail's 32-bit compare. */
+int PORT_TEXT portSumBelow3(int dx, int dy, int dz, int r2)
+{
+    unsigned int hi = 0, lo = 0;
+
+    portAddSquare64(dx, &hi, &lo);
+    portAddSquare64(dy, &hi, &lo);
+    portAddSquare64(dz, &hi, &lo);
+    return hi == 0 && lo < (unsigned int)r2;
+}
+
+/* VectorNormal on a vector that fits its 16-bit GTE loads and 32-bit sum (every component within +-32767, the sum
+ * of squares below 2^31): in itself when it fits (retail), else a copy halved until it does. */
+void PORT_TEXT portVecNormal(int *in, int *out)
+{
+    int v[4];
+    unsigned int hi, lo;
+    int i, fits, *p;
+
+    p = in;
+    v[0] = in[0];
+    v[1] = in[1];
+    v[2] = in[2];
+    v[3] = 0;
+    for (;;) {
+        fits = 1;
+        for (i = 0; i < 3; i++)
+            if (v[i] > 32767 || v[i] < -32767)
+                fits = 0;
+        if (fits) {
+            hi = lo = 0;
+            for (i = 0; i < 3; i++)
+                portAddSquare64(v[i], &hi, &lo);
+            fits = hi == 0 && lo < 0x80000000u;
+        }
+        if (fits)
+            break;
+        for (i = 0; i < 3; i++)
+            v[i] >>= 1;
+        p = v;
+    }
+    VectorNormal(p, out);
+}
+#endif /* TM2_PORT_BIG_ARENA */
 
 #endif /* TM2_PORT_VARIANT */
