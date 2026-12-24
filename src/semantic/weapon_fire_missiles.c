@@ -50,6 +50,9 @@ extern s32 weaponHomingMissileModel, weaponNapalmModel, weaponColoredMissileMode
 extern int rand(void);
 extern void *RotMatrixYXZ(s16 *, u8 *);
 #include "semantic/world.h"
+#ifdef TM2_PORT_BALANCE
+#include "semantic/port_balance.h"   /* request 142 bit 12: a player's napalm */
+#endif
 extern s32 fxRecordFindFree(s32);
 extern void missileSetTrailColor(s32, s32, s32, s32);
 extern void missileTrailStart(s32);
@@ -173,7 +176,11 @@ s16 __attribute__((section(".text_800DA190"))) weaponFireNapalm(s32 a0, s32 a1, 
     rec->f38 = a1;
     rec->f0A = a4;
     rec->f42 = a0;
+#ifdef TM2_PORT_BALANCE
+    rec->f08 = a0 < 50 ? portBalancePCNum(TM2_BALPC_N_NAPALM, 7) : 7;   /* request 142 bit 12: a player's 15 */
+#else
     rec->f08 = 7;
+#endif
     rec->f46 = 100;
     obj->model = weaponNapalmModel;
     missileSetTrailColor(i, 0xFF, 0x80, 0x20);

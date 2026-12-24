@@ -13,6 +13,7 @@ extern int soundGetListenerPan(void);
 extern int soundPlay(int, int, int, int);
 extern void soundSetDeniedPending(u8 value);
 #include "semantic/port_humans.h"   /* HUMANS16_PLAN.md H3: local feedback (retail's calls without the define) */
+#include "semantic/port_balance.h"   /* request 142: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"   /* request 40 (BALANCE.md) */
 /* request 41 bit 19: the energy jump's cost (a macro: no #ifdef'd brace in the function for the source checks) */
@@ -164,7 +165,7 @@ void *car; unsigned char human;   /* old-style: the caller passes an int, the bo
                         weaponShieldPool.records[slot].owner = HUMAN->player;
                     weaponShieldPool.records[slot].lookup = lookup;
                     obj = weaponShieldPool.slots[slot];
-                    weaponShieldPool.records[slot].life = 60;
+                    weaponShieldPool.records[slot].life = TM2_BALPC_NUM(TM2_BALPC_N_SHIELD, 60);  /* request 142 bit 4 */
                     weaponShieldPool.records[slot].obj = obj;
                 }
             }

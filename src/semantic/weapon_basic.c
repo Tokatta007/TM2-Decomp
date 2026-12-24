@@ -10,6 +10,7 @@
 #endif
 #include "semantic/car_numbers.h"   /* request 73: TM2_SPECIAL_NUM (a mod car's special numbers) */
 #include "semantic/spu_voices.h"   /* request 87: the special's sounds carry the firer (TM2_VOICE_TAG) */
+#include "semantic/port_balance.h"   /* request 142: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"   /* request 135 (bit 28): portBalanceBoomerangOut */
 #endif
@@ -295,7 +296,7 @@ weaponFireSpecial(void *car, unsigned int human)
             weaponTornadoObject->visible = 1;
             if (weap->invisible == 0)
                 weaponTornadoFunnelObject->visible = 1;
-            weaponTornadoState.timer = 0x53;
+            weaponTornadoState.timer = TM2_BALPC_NUM(TM2_BALPC_N_TORNADO, 0x53);  /* request 142 bit 8: 100 */
             weaponTornadoState.flags = flags;
             weaponTornadoState.kind = 2;
             weaponTornadoState.anchor = &geom->hp;
@@ -400,7 +401,7 @@ weaponFireSpecial(void *car, unsigned int human)
             areaDamage(weaponStrikeState.object->pos, otherid, 0);
         } else {
             weaponStrikeState.s.active = 1;
-            weaponStrikeState.s.timer = TM2_SPECIAL_NUM(otherid, TM2_SPN_LIFE, 100);
+            weaponStrikeState.s.timer = TM2_SPECIAL_NUM(otherid, TM2_SPN_LIFE, TM2_BALPC_NUM(TM2_BALPC_N_COFFIN_LIFE, 100));
             weaponStrikeState.weapon = weap;
             weaponStrikeState.s.owner_id = id;
             objRegistrySetStep(0x915, 0, 1);
@@ -418,7 +419,8 @@ weaponFireSpecial(void *car, unsigned int human)
             weaponStrikeState.object->rot[1] = ang[1];
             weaponStrikeState.object->rot[2] = ang[2];
             memcpy(weaponStrikeState.object->pos, motion->pos, 12);
-            weaponStrikeState.s.velocity[1] = TM2_SPECIAL_NUM(otherid, TM2_SPN_SPEED, 0x42);
+            weaponStrikeState.s.velocity[1] = TM2_SPECIAL_NUM(otherid, TM2_SPN_SPEED,
+                                                              TM2_BALPC_NUM(TM2_BALPC_N_COFFIN_SPEED, 0x42));
             SOUND(0x3b, motion->pos)
         }
         break;

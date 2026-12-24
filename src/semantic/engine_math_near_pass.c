@@ -33,6 +33,9 @@ extern s32 D_80180E04, D_80180E08, audioCdVolume, D_80180E10, audioMusicVolumeCa
 extern s32 D_80180E1C, audioSfxVolumeCap, audioVolumeClampMax, audioVolumeClampMin, audioMasterVolume, soundNoiseClock;
 extern s32 soundReservedVoices, D_80180E3C, D_80180E44, soundMVolResultPtr;
 #include "semantic/spu_voices.h"
+#ifdef TM2_PORT_BALANCE
+#include "semantic/port_balance.h"   /* request 142 bit 0 (BALANCE.md 33): the PC's smoothing */
+#endif
 
 extern s32 sub_8013FC44(s32);              /* square root */
 extern s32 timerGetFrameRate(void);             /* ticks of the last frame */
@@ -160,6 +163,12 @@ s32 __attribute__((section(".text_80156B8C"))) mathBlendAngle(s32 angle, s32 tar
         target -= 4096;
     else if (angle > 1024 && target < -1024)
         target += 4096;
+#ifdef TM2_PORT_BALANCE
+    if (portBalancePCBlend(angle, target, pct, &r)) {   /* request 142 bit 0: the PC's step */
+        mathBoundAngle(&r);
+        return r;
+    }
+#endif
     r = (angle * pct + target * (100 - pct)) / 100;
     r = angle + (r - angle) * timerGetFrameRate() / 30;
     mathBoundAngle(&r);
@@ -171,6 +180,10 @@ s32 __attribute__((section(".text_80156C70"))) mathBlendValue(s32 value, s32 tar
 {
     s32 r;
 
+#ifdef TM2_PORT_BALANCE
+    if (portBalancePCBlend(value, target, pct, &r))     /* request 142 bit 0: the PC's step */
+        return r;
+#endif
     r = (value * pct + target * (100 - pct)) / 100;
     return value + (r - value) * timerGetFrameRate() / 30;
 }

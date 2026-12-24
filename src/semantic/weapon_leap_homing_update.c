@@ -48,8 +48,16 @@ extern void fxSmokeC6(void *object, u8 value);
 extern void fxExplosion24(void *object, u8 value);
 extern void fxSmokeA24(void *object,s32 value);
 extern void carApplyDamage(s32 owner, s32 kind, s32 *vector, s32 count, s32 source);
+#include "semantic/port_balance.h"   /* request 142: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"   /* request 40 (BALANCE.md) */
+#endif
+
+/* request 142 bit 6 (BALANCE.md 33): the contact byte that ends the leap (any; the PC's 2 or more) */
+#ifdef TM2_PORT_BALANCE
+#define LEAP_ENDS(c) portBalancePCLeapEnds(c)
+#else
+#define LEAP_ENDS(c) ((c) != 0)
 #endif
 
 /* @8010F520. Advance the active homing projectile and retire it on impact,
@@ -87,7 +95,7 @@ weaponHomingLeapUpdate(void)
     pitch = -ratan2(dz, horizontal);
     H.aim[2] = mathBlendAngle(H.aim[2], yaw, 75);
 
-    if (H.age++ >= 8) {
+    if (H.age++ >= TM2_BALPC_NUM(TM2_BALPC_N_LEAP_AGE, 8)) {     /* request 142 bit 6: 2 */
         H.velocity[1] = mathBlendValue(H.velocity[1], H.speed_target, 90);
         rotation[0] = pitch;
         rotation[1] = 0;
@@ -127,11 +135,11 @@ weaponHomingLeapUpdate(void)
     }
 #endif
 
-    if (H.age >= 101 || *H.cancel != 0 || H.start - *H.clock >= 6) {
+    if (H.age >= 101 || LEAP_ENDS(*H.cancel) || H.start - *H.clock >= 6) {
         H.active = 0;
         LEAP_TURBO(0);
 #ifdef TM2_PORT_BALANCE
-        if (*H.cancel != 0 && !touched) {   /* request 40 bit 7: no cancel explosion after a touch hit */
+        if (LEAP_ENDS(*H.cancel) && !touched) {   /* request 40 bit 7: no cancel explosion after a touch hit */
 #else
         if (*H.cancel != 0) {
 #endif

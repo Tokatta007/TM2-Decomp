@@ -50,6 +50,12 @@ int ratan2(int, int);
 #include "semantic/world.h"
 }
 #include "semantic/port_team_locks.h"   /* request 123 item 3: no teammate in a team game */
+#include "semantic/port_balance.h"      /* request 142 bit 6: the PC's cone (TM2_BALPC_NUM) and Hong Kong's pick */
+#ifdef TM2_PORT_BALANCE
+#define LEAP_PICK(pos) portBalancePCLeapPick(pos)
+#else
+#define LEAP_PICK(pos) 1
+#endif
 #ifdef TM2_PORT_HUMANS
 #include "semantic/port_humans.h"   /* request 139 item 2: no player out of play (TM2_HUMAN_SKIP_VACANT) */
 #endif
@@ -116,7 +122,8 @@ extern "C" void __attribute__((section(".text_8010EF44"))) weaponHomingLeapInit(
         if (dy == 0) dy = 1;
         heading = ratan2(dx, dy);
         if (target->model != source_model && distance < 400 && distance < best_distance
-            && ABS(motion->heading - heading) < 682 && TM2_TEAM_FOE(homingLeapState.owner_id, humanCarGet(i)->slot)) {
+            && ABS(motion->heading - heading) < TM2_BALPC_NUM(TM2_BALPC_N_LEAP_CONE, 682)
+            && TM2_TEAM_FOE(homingLeapState.owner_id, humanCarGet(i)->slot) && LEAP_PICK(humanCarGet(i)->motion.pos)) {
             homingLeapState.active = 1;
             homingLeapState.age = 0;
             best_distance = distance;
@@ -134,7 +141,8 @@ extern "C" void __attribute__((section(".text_8010EF44"))) weaponHomingLeapInit(
         if (dy == 0) dy = 1;
         heading = ratan2(dx, dy);
         if (target->model != source_model && distance < 400 && distance < best_distance
-            && ABS(motion->heading - heading) < 682 && TM2_TEAM_FOE(homingLeapState.owner_id, aiCarGet(i)->slot)) {
+            && ABS(motion->heading - heading) < TM2_BALPC_NUM(TM2_BALPC_N_LEAP_CONE, 682)
+            && TM2_TEAM_FOE(homingLeapState.owner_id, aiCarGet(i)->slot) && LEAP_PICK(aiCarGet(i)->motion.pos)) {
             homingLeapState.active = 1;
             homingLeapState.age = 0;
             best_distance = distance;

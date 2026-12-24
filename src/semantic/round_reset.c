@@ -6,6 +6,9 @@ extern int aiGetDifficulty(void);
 #include "semantic/weapon_calls.h"
 #include "semantic/car_groups.h"
 #include "semantic/car_specials.h"
+#ifdef TM2_PORT_BALANCE
+#include "semantic/port_balance.h"   /* request 142 bit 13: the computer cars' fire interval */
+#endif
 
 /* Shared tables owned elsewhere (declarations repeated per TU; the header set is frozen). */
 struct TM2Area_C160 { signed char field_0; u8 field_1[3]; u16 field_4; u8 field_6[2]; s32 field_8[3]; u8 *field_14[5]; };
@@ -73,6 +76,11 @@ weaponsRoundReset(void)
 
     count = gameGetLevel();
     shift = aiGetDifficulty();
+#ifdef TM2_PORT_BALANCE
+    if (portBalancePCLive & TM2_BALPC_AI_FIRE)     /* request 142 bit 13: the PC's (300 - 4 x level) ticks, in frames */
+        weaponFireInterval = (unsigned int)((300 - 4 * count) / 3) >> (shift < 2 ? shift : 2);
+    else
+#endif
     weaponFireInterval = (unsigned int)(80 - 4 * count) >> shift;
     for (a = 0; a < 30; a++) {
         groundFires[a].field_0 = 0;

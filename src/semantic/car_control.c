@@ -23,6 +23,7 @@ extern void fxSmokeC48(void *, s32);
 #ifdef TM2_PORT_CAR_SOUND
 #include "semantic/car_sound.h"
 #endif
+#include "semantic/port_balance.h"   /* request 142 bit 14: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 #if defined(TM2_PORT_CAR_SOUND) || defined(TM2_PORT_HUMANS)
 /* request 33-4 (CAR_GROUPS.md 16): the turbo loop of players 2.. per car (retail's calls for players 0 and 1);
  * H3: by the human's sound side (its local slot 0/1) */
@@ -161,11 +162,11 @@ void __attribute__((section(".text_800DD304"))) carThrottleSteer(void *car, u8 h
         } else {
             n = aiGetDifficulty();
             if (n <= 0)
-                t = 120;
+                t = TM2_BALPC_NUM(TM2_BALPC_N_DOUSE, 120);     /* request 142 bit 14: 40 / 20 / 20 */
             else if (n < 2)
-                t = 60;
+                t = TM2_BALPC_NUM(TM2_BALPC_N_DOUSE, 60);
             else
-                t = 30;
+                t = TM2_BALPC_NUM(TM2_BALPC_N_DOUSE, 30);
             if (rand() & 1)
                 t *= 2;
             if (t >= geo->burn_time)

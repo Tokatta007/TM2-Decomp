@@ -10375,6 +10375,10 @@ void PORT_TEXT portBalanceLatch(void)
 
     portBalanceLive = portBalance;
     portBalanceLive2 = portBalance2;        /* request 124: the second word */
+    portBalancePCLive = portBalancePC;      /* request 142: the PC's rules, and bit 4's shield */
+    portBalancePCShieldLive = portBalancePCShield <= 0 ? TM2_BALPC_SHIELD_FRAMES
+                              : portBalancePCShield > TM2_BALPC_SHIELD_MAX ? TM2_BALPC_SHIELD_MAX
+                              : portBalancePCShield;
     /* request 127: the mines' limit for this round, in 60ths of a second */
     portBalanceMineTicks = (portBalanceMineSeconds <= 0 ? TM2_BAL2_MINE_SECONDS
                             : portBalanceMineSeconds > TM2_BAL2_MINE_MAX_SECONDS ? TM2_BAL2_MINE_MAX_SECONDS
@@ -10665,6 +10669,10 @@ int PORT_TEXT portBalancePeriod(void *car, int human, int period)
 {
     int type;
 
+    if (portBalancePCLive & TM2_BALPC_WARTHOG) {   /* request 142 bit 3: the PC gives Warthog Hammerhead's 1200 */
+        if (TM2_SPECIAL_TYPE(balSlot(car, human), balType(car, human)) == 0x40)
+            return 1200;
+    }
     if (!BAL(TM2_BAL_HAMMERHEAD | TM2_BAL_MINION | TM2_BAL_TWISTER | TM2_BAL_OUTLAW2_RECHARGE
              | TM2_BAL_GRIMM_RECHARGE | TM2_BAL_THUMPER_RECHARGE))
         return period;
@@ -10701,7 +10709,8 @@ int PORT_TEXT portBalancePeriod(void *car, int human, int period)
 /* weaponHomingLeapUpdate (inside the leaping Grasshopper's selection): the hit's damage, 20 with bit 7 (request 121). */
 int PORT_TEXT portBalanceLeapDamage(int damage)
 {
-    return BAL(TM2_BAL_GRASSHOPPER) ? TM2_BAL_LEAP_DAMAGE : damage;
+    /* request 142 bit 6: the PC's 20 too */
+    return BAL(TM2_BAL_GRASSHOPPER) || (portBalancePCLive & TM2_BALPC_LEAP) ? TM2_BAL_LEAP_DAMAGE : damage;
 }
 
 /* 1 when the leaping Grasshopper's contact (the leap's cancel byte, contact.in_contact) is a car-to-car record (f01
@@ -11282,6 +11291,129 @@ int PORT_TEXT portBalanceRicochetKeep(int slot)
     return slot < 0 && (portBalanceLive2 & TM2_BAL2_RICO_KEEP) != 0;
 }
 
+/* ---- request 142 (BALANCE.md 33): the 1997 PC release's rules, portBalancePC (TM2_BALPC_*) ----
+ * Every number is the PC's, converted to the PS1's frames at 20 fps (3 ticks a frame). Reads only; no rand(). */
+#define BALPC(bits) (portBalancePCLive & (bits))
+
+/* The PC's number for `what` (TM2_BALPC_N_*) when its bit is set, else `retail` (the caller's own number). */
+int PORT_TEXT portBalancePCNum(int what, int retail)
+{
+    switch (what) {
+    case TM2_BALPC_N_FIRE_AGE:      /* the PC compares 20 ticks: past 6 frames */
+        return BALPC(TM2_BALPC_FIRES) ? 7 : retail;
+    case TM2_BALPC_N_RICO_OWNER:    /* life <= 340: 3 s after the launch (the PC's 1020 of 1200 ticks) */
+        return BALPC(TM2_BALPC_RICOCHET) ? 341 : retail;
+    case TM2_BALPC_N_SHIELD:
+        return BALPC(TM2_BALPC_SHIELD) ? portBalancePCShieldLive : retail;
+    case TM2_BALPC_N_LEAP_CONE:
+        return BALPC(TM2_BALPC_LEAP) ? 512 : retail;
+    case TM2_BALPC_N_LEAP_AGE:      /* the PC's 6 ticks */
+        return BALPC(TM2_BALPC_LEAP) ? 2 : retail;
+    case TM2_BALPC_N_TORNADO:
+        return BALPC(TM2_BALPC_TORNADO) ? 100 : retail;
+    case TM2_BALPC_N_FLAME:
+        return BALPC(TM2_BALPC_FLAME) ? 60 : retail;
+    case TM2_BALPC_N_COFFIN_LIFE:
+        return BALPC(TM2_BALPC_COFFIN) ? 80 : retail;
+    case TM2_BALPC_N_COFFIN_SPEED:
+        return BALPC(TM2_BALPC_COFFIN) ? 90 : retail;
+    case TM2_BALPC_N_INVIS:         /* hidden at 112, shown at 8, the sparks above 111 and below 9 */
+        if (!BALPC(TM2_BALPC_INVIS))
+            return retail;
+        return retail == 95 ? 112 : retail == 25 ? 8 : retail == 26 ? 9 : retail;
+    case TM2_BALPC_N_NAPALM:
+        return BALPC(TM2_BALPC_NAPALM) ? 15 : retail;
+    case TM2_BALPC_N_AI_DELAY:      /* aiCarStart: the port's word, as portBalancePCAiFire */
+        return portBalancePCAiFire() ? 40 : retail;
+    case TM2_BALPC_N_DOUSE:
+        if (!BALPC(TM2_BALPC_AI_DOUSE))
+            return retail;
+        return retail == 120 ? 40 : retail == 60 ? 20 : retail == 30 ? 20 : retail;
+    case TM2_BALPC_N_GUN_STEPS:
+        return BALPC(TM2_BALPC_GUNS) ? 8 : retail;
+    }
+    return retail;
+}
+
+/* aiCarSetupProfile and aiCarStart's first delays (carBindAiSlot, the port's car setup, a respawn): bit 13 of the
+ * port's word itself. The computer cars are bound and started before the first roundStart of a match (roundStart
+ * restarts only the humans), so the latched word would still be the last match's. The port keeps the word for the
+ * whole match. */
+int PORT_TEXT portBalancePCAiFire(void)
+{
+    return (portBalancePC & TM2_BALPC_AI_FIRE) != 0;
+}
+
+/* Bit 0: the PC's k for the PS1 caller's p (the PC passes k where the PS1 passes p). 0 = no PC value: that caller
+ * keeps the PS1's blend. 60 is Dark Tooth's head (the PC's 3); 85 (screenCardDraw) and 92 (wheelSinkUpdate) are not
+ * known yet. */
+int PORT_TEXT portBalancePCBlendK(int pct)
+{
+    switch (pct) {
+    case 98: return 1;
+    case 95: return 3;
+    case 90: return 5;
+    case 80: return 9;
+    case 75: return 11;
+    case 70: return 13;
+    case 60: return 3;
+    case 40: return 20;
+    }
+    return 0;
+}
+
+/* Bit 0, mathBlendAngle / mathBlendValue (the angle's target already brought within half a turn): with the bit and
+ * a k for `pct`, *out = value + (target - value) * k * ticks / 100 (the PC's k * delta * ticks / 100, ticks the
+ * frame's 60ths of a second: 3 at 20 fps), at least 1 unit toward the target, and 1; else 0 (the PS1's blend). The
+ * product is split at 100 so a large difference cannot overflow. */
+int PORT_TEXT portBalancePCBlend(int value, int target, int pct, int *out)
+{
+    int k, d, t, s;
+
+    if (!BALPC(TM2_BALPC_PHYSICS) || (k = portBalancePCBlendK(pct)) == 0)
+        return 0;
+    d = target - value;
+    t = k * timerGetFrameTicks();
+    s = (d / 100) * t + (d % 100) * t / 100;
+    if (s == 0 && d != 0)
+        s = d > 0 ? 1 : -1;
+    *out = value + s;
+    return 1;
+}
+
+/* Bit 2, weaponRicochetUpdate: a bomb's power at `life` (400 at the launch): the PC's (1200 - ticks) * 30 / 1200, at
+ * least 15; retail (400 - life) / 20, at least 7. */
+int PORT_TEXT portBalanceRicochetPower(int life)
+{
+    int p;
+
+    if (BALPC(TM2_BALPC_RICOCHET)) {
+        p = (400 - life) * 30 / 400;
+        return p < 15 ? 15 : p;
+    }
+    p = (400 - life) / 20;
+    return p < 7 ? 7 : p;
+}
+
+/* Bit 6, weaponHomingLeapInit's target pick: on Hong Kong, a target within TM2_BALPC_LEAP_NEAR of the arena's middle
+ * (the origin, on x and y) is picked only above z TM2_BALPC_LEAP_HIGH (the PC's rule: no leap between the street
+ * and the roofs in the middle). 1 = may be picked (always with the bit clear or on another level). */
+int PORT_TEXT portBalancePCLeapPick(int *pos)
+{
+    if (!BALPC(TM2_BALPC_LEAP) || gameGetLevel() != TM2_BALPC_LEAP_LEVEL)
+        return 1;
+    if (__builtin_abs(pos[0]) > TM2_BALPC_LEAP_NEAR || __builtin_abs(pos[1]) > TM2_BALPC_LEAP_NEAR)
+        return 1;
+    return pos[2] > TM2_BALPC_LEAP_HIGH;
+}
+
+/* Bit 6, weaponHomingLeapUpdate: 1 = the leaping car's contact byte (contact.in_contact) ends the leap: 2 or more
+ * with the bit (the PC's), else any non-zero (retail). */
+int PORT_TEXT portBalancePCLeapEnds(int contact)
+{
+    return BALPC(TM2_BALPC_LEAP) ? contact >= 2 : contact != 0;
+}
+
 /* Request 131 (BALANCE.md 28, portBalance2 bit 4): carGroundEffects' "this computer car burns" in lava, for car
  * type `type` and its +0x3A flag (aiUpdateTargetRange: the target within range_far). Retail: 0 for Minion (0xE0),
  * else the flag, so a computer car far from its target loses no HP. With the bit: 1, as a human (whose own test is
@@ -11339,6 +11471,9 @@ int PORT_TEXT portBalanceGunHit(int hit, int power)
  * of every car (the guns, Mega Guns, Minion's rear gun). No rand(). */
 int PORT_TEXT portBalanceGunLife(int life)
 {
+    /* request 142 bit 7: the PC's 15 for a player and 20 for a computer car, in place of bit 9's quarter */
+    if (portBalancePCLive & TM2_BALPC_GUNS)
+        return life == 12 ? 15 : life == 15 ? 20 : life;
     return BAL(TM2_BAL_GUN_RANGE) ? (life * TM2_BAL_GUN_RANGE_PCT + 50) / 100 : life;
 }
 /* ---- request 67 (BALANCE.md 16, PICKUP_LOOKS.md 4): bit 23, no wasted pickup respawn ---- */
@@ -15082,6 +15217,13 @@ unsigned int portBalanceMineStep PORT_BSS = 0;
 int portHumanWreckLive[TM2_MAX_HUMANS] PORT_BSS = {0};
 int portBalanceMineAge[TM2_MAX_DROPS] PORT_BSS = {0};
 int portBalanceMineOrphan[TM2_MAX_DROPS] PORT_BSS = {0};
+/* request 142 (port_balance.h, BALANCE.md 33): the PC's rules (TM2_BALPC_*, set by the port; 0 = retail), bit 4's
+   shield frames (0 = 180), and their copies for the round (portBalanceLatch); every variant, used only with
+   TM2_PORT_BALANCE */
+int portBalancePC PORT_BSS = 0;
+int portBalancePCLive PORT_BSS = 0;
+int portBalancePCShield PORT_BSS = 0;
+int portBalancePCShieldLive PORT_BSS = 0;
 /* request 141 (movers.h, MOVERS.md): a mod arena's path movers, written by the port every step; every variant, used
    only with TM2_PORT_MOVERS, match state */
 struct TM2PortMover portMovers[TM2_MOVERS_MAX] PORT_BSS = {{{0}}};

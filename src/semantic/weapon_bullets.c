@@ -55,6 +55,7 @@ extern void fxBulletImpact(s32 *, s32);
 #ifdef TM2_PORT_HAZARDS
 #include "semantic/port_hazards.h"   /* request 38 (ARENA_SWITCHES.md) */
 #endif
+#include "semantic/port_balance.h"   /* request 142: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 #ifdef TM2_PORT_BALANCE
 #include "semantic/port_balance.h"   /* round 3 bit 20 (BALANCE.md 13) */
 /* bit 20: every connecting bullet counts (no coin flip: the rand() is not called), at half its power with the half
@@ -252,6 +253,15 @@ void __attribute__((section(".text_800D7A4C"))) bulletSpawn(s32 owner, s32 kind,
 }
 
 /* @800D7E30: step all 40 projectiles: advance, test 4 sub-steps for hits (projectileHitTest / hdpQueryPoint), spawn impact effects and damage on a hit. */
+/* request 142 bit 7 (BALANCE.md 33): the hit sub-steps of a bullet's frame, 4 (retail) or the PC's 8, and their
+   shift; retail's constants without TM2_PORT_BALANCE */
+#ifdef TM2_PORT_BALANCE
+#define GUN_STEPS steps
+#define GUN_SHIFT sh
+#else
+#define GUN_STEPS 4
+#define GUN_SHIFT 2
+#endif
 void __attribute__((section(".text_800D7E30"))) bulletsMove(void)
 {
     s32 i, j;
@@ -261,6 +271,10 @@ void __attribute__((section(".text_800D7E30"))) bulletsMove(void)
     TM2Vec3 last;
 #ifdef TM2_PORT_BALANCE
     s32 k;
+    s32 steps, sh;      /* request 142 bit 7: the sub-steps (4, the PC's 8) and their shift */
+
+    steps = TM2_BALPC_NUM(TM2_BALPC_N_GUN_STEPS, 4);
+    sh = steps == 8 ? 3 : 2;
 #endif
 
     for (i = 0; i < 40; i++) {
@@ -276,18 +290,18 @@ void __attribute__((section(".text_800D7E30"))) bulletsMove(void)
             cur[0] = s->prev[0];
             cur[1] = s->prev[1];
             cur[2] = s->prev[2];
-            for (j = 3; j >= 0; j--) {
+            for (j = GUN_STEPS - 1; j >= 0; j--) {
                 { last.x = cur[0]; last.y = cur[1]; last.z = cur[2]; }
-                cur[0] = s->pos[0] - ((s->vel[0] * j) >> 2);
-                cur[1] = s->pos[1] - ((s->vel[1] * j) >> 2);
-                cur[2] = s->pos[2] - ((s->vel[2] * j) >> 2);
+                cur[0] = s->pos[0] - ((s->vel[0] * j) >> GUN_SHIFT);
+                cur[1] = s->pos[1] - ((s->vel[1] * j) >> GUN_SHIFT);
+                cur[2] = s->pos[2] - ((s->vel[2] * j) >> GUN_SHIFT);
                 if (s->owner < 50)
                     s->hit = projectileHitTest(cur, s->owner, 10, -1);
                 else
                     s->hit = projectileHitTest(cur, s->owner, 5, -1);
                 if (s->hit == s->owner)
                     s->hit = 0;
-                if (j == 2 && s->hit == 0) {
+                if (j == GUN_STEPS / 2 && s->hit == 0) {    /* the world at the middle sub-step */
                     obj = hdpQueryPoint(s->owner, -1, cur, &s->hit);
                     if (S16(obj, 10) == -s->owner || S16(obj, 10) == 667 || S16(obj, 10) == 668
                         || S16(obj, 10) == 3301 || (S16(obj, 10) > 400 && S16(obj, 10) < 441)

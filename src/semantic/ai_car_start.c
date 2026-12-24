@@ -6,6 +6,7 @@
 #ifdef TM2_PORT_DT_PLAYER
 #include "semantic/dt_player.h"   /* request 118: TM2_DT_PLAYER_PHASE2 */
 #endif
+#include "semantic/port_balance.h"   /* request 142 bit 13: TM2_BALPC_NUM (retail's number without TM2_PORT_BALANCE) */
 
 #define HREC(p) ((struct TM2HumanRecord *)(p))
 #define AI(p) ((struct TM2AIRecord *)(p))
@@ -331,8 +332,8 @@ void __attribute__((section(".text_800FFEFC"))) aiCarStart(struct TM2AIRecord *a
         if (ai->type == 0xC0)
             weaponSlamStateInit(&ai->weapons);
     }
-    ai->weapons.gun_cooldown = 50;
-    ai->weapons.fire_cooldown = 50;
+    ai->weapons.gun_cooldown = TM2_BALPC_NUM(TM2_BALPC_N_AI_DELAY, 50);     /* request 142 bit 13: 40 */
+    ai->weapons.fire_cooldown = TM2_BALPC_NUM(TM2_BALPC_N_AI_DELAY, 50);
     ai->f001 = rand() % 3;
     ai->f012 = (ai->index + 1) * 60;
     ai->f00C = 0;
