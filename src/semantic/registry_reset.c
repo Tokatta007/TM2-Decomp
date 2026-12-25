@@ -1,5 +1,6 @@
 /* Clears every car-choice / display-object registry table and the related globals. */
 typedef signed int s32;
+#include "semantic/pickups.h"   /* request 144: TM2_MAX_PICKUPS */
 extern void *carDamageStageObjects[16], *carTireSwitchObjects[16][3], *carTurboObjects[16], *D_8018F624[16], *pickupObjects[50], *objRegTargetObjects[50], *D_8018F84C[50], *objRegBlastAnims[5], *objRegLavaSplashAnims[5], *objRegSplashAnims[5], *objRegMoscowDishEmitters[5], *objRegLaEvents[5], *objRegMoscowEvents[5], *objRegPedestrians[7];
 extern s32 carFreezeChoiceTemplate, objRegistryId3103, regObject3004, regObject3005, objRegistryId689, regObject3101, regObject3200, D_80181164, D_80181168, regObjectListCount, D_8018108C;
 #pragma tm2_absolute D_80181168
@@ -17,7 +18,7 @@ void __attribute__((section(".text_80124A00"))) objRegistriesReset(void)
             carTireSwitchObjects[i][j] = 0;
     }
     carFreezeChoiceTemplate = 0;
-    for (i = 0; i < 50; i++)
+    for (i = 0; i < TM2_MAX_PICKUPS; i++)
         pickupObjects[i] = 0;
     for (i = 0; i < 50; i++) {
         objRegTargetObjects[i] = 0;

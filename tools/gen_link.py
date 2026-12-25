@@ -108,7 +108,8 @@ RETAIL_LIMITS = dict(humans=2, views=2, huds=2, viewmodes=9, ai=9, slots=15, car
                      drops=25, mines=23,  # drop records / mine objects (raised by TM2_PORT_BALANCE, request 40)
                      fxsprites=150,  # effect sprites (raised by TM2_PORT_CARS, request 102)
                      renderslots=200,  # matrix slots per view (render_slots.h; TM2_PORT_RENDER_SLOTS, request 47)
-                     surfaces=225)  # ground surfaces (world_surfaces.h; TM2_PORT_SURFACES, request 140)
+                     surfaces=225,  # ground surfaces (world_surfaces.h; TM2_PORT_SURFACES, request 140)
+                     pickups=50)  # map pickup slots (pickups.h; TM2_PORT_MANY_PICKUPS, request 144)
 
 
 def port_entry_bytes(expr, limits):

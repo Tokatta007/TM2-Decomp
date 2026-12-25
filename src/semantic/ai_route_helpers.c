@@ -1,6 +1,7 @@
 /* Small game helpers, third batch: slot resets and searches, effect object
  * presets, view setup, car-type predicates. Names stay address-based. */
 #include "semantic/cars.h"
+#include "semantic/pickups.h"   /* request 144: TM2_MAX_PICKUPS */
 #include "semantic/car_groups.h"
 #include "semantic/port_cars.h"
 
@@ -325,7 +326,7 @@ void __attribute__((section(".text_8010AE58"))) pickupRegister(s32 *v, s32 kind,
 {
     s32 *m;
 
-    if (index < 51 && !pickupSlots[index].used) {
+    if (index < TM2_PICKUP_REGISTER_LIMIT && !pickupSlots[index].used) {
         pickupSlots[index].used = 1;
         m = &pickupSlots[index].x;
         m[0] = v[0];

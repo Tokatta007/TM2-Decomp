@@ -5,6 +5,7 @@
 #include "semantic/cars.h"
 #include "semantic/world_surfaces.h"   /* request 140: TM2_MAX_SURFACES, TM2_SECTION_FIRST / _LAST */
 #include "semantic/movers.h"   /* request 141: portMoverCount, TM2_MOVERS_MAX */
+#include "semantic/pickups.h"   /* request 144: TM2_MAX_PICKUPS */
 #include "semantic/settings.h"
 #include "semantic/car_groups.h"
 #include "semantic/port_cars.h"
@@ -842,7 +843,7 @@ void __attribute__((section(".text_8010AE04"))) pickupSlotsReset(void)
 {
     s32 i, j;
 
-    for (j = 49 * 16; j >= 0; j -= 16)
+    for (j = (TM2_MAX_PICKUPS - 1) * 16; j >= 0; j -= 16)
         *(s16 *)(pickupSlotsFlagField + j) = 0;
     pickupRegisteredCount = 0;
     for (i = 0; i < 10; i++)

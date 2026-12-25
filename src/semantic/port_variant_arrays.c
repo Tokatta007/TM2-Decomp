@@ -40,6 +40,7 @@
 #include "semantic/world_surfaces.h"   /* request 140: TM2_MAX_SURFACES, the 16-bit section ranges */
 #include "semantic/movers.h"   /* request 141: portMovers, portMoverCount */
 #include "semantic/big_arena.h"   /* request 143: portDist2 / portDist3 / portVecNormal */
+#include "semantic/pickups.h"   /* request 144: TM2_MAX_PICKUPS */
 #include "semantic/port_rollback.h"
 #include "semantic/port_far_lod.h"    /* request 98: struct TM2PortFarLodBudget */
 #include "semantic/port_mod_arena.h"  /* request 114: TM2PortArenaRules */
@@ -1544,6 +1545,12 @@ unsigned char fxSprites[TM2_MAX_FX_SPRITES * 48] __attribute__((aligned(4))) POR
 unsigned char worldSurfaces[TM2_MAX_SURFACES * 28] __attribute__((aligned(4))) PORT_BSS = {0};
 unsigned short portSectionFirstSurface[TM2_WORLD_SECTIONS] PORT_BSS = {0};
 unsigned short portSectionLastSurface[TM2_WORLD_SECTIONS] PORT_BSS = {0};
+#endif
+/* Request 144 (TM2_PORT_MANY_PICKUPS, pickups.h, docs/MANY_PICKUPS.md): the map pickups' slots (16 bytes) and their
+ * model nodes, TM2_MAX_PICKUPS of each (tsv group pickups+). */
+#if TM2_MAX_PICKUPS > TM2_RETAIL_PICKUPS
+unsigned char pickupSlots[TM2_MAX_PICKUPS * 16] __attribute__((aligned(4))) PORT_BSS = {0};
+unsigned char *pickupObjects[TM2_MAX_PICKUPS] PORT_BSS = {0};
 #endif
 
 /* The five pair tables ([slot][slot], carPairsUpdate): the row stride is the slot limit. */
@@ -11487,12 +11494,13 @@ int PORT_TEXT portBalanceGunLife(int life)
  * r % that count's slot, -1 when there is none (nothing comes back, as retail with nothing to pick); with the bit
  * clear r % pickupRegisteredCount (retail). The caller's health test (417 / 418: a second rand() < 16384) is
  * retail's. Reads only; no rand(). */
-#define BAL_PICK_SLOTS 50
+#define BAL_PICK_SLOTS TM2_MAX_PICKUPS   /* request 144: 50, or the raised count */
+#define BAL_PICK_WORDS ((BAL_PICK_SLOTS + 31) / 32)
 #define BAL_PICK_STACK 384
 #define BAL_PICK_VISITS 65536   /* nodes visited at most (a damaged tree cannot loop) */
 extern int pickupRegisteredCount;
 extern unsigned char pickupSlots[];         /* 16-byte entries: +0 id (s16), +2 active (s16) */
-extern unsigned char *pickupObjects[];      /* [50] the pickups' model nodes (pickupRegisterObject) */
+extern unsigned char *pickupObjects[];      /* [TM2_MAX_PICKUPS] the pickups' model nodes (pickupRegisterObject) */
 extern unsigned char *csGetRoot(void);
 
 /* bit i of show[]: pickup model i is reached through the selects' current children */
@@ -11502,7 +11510,8 @@ void PORT_TEXT portBalancePickupShowable(unsigned int *show)
     unsigned char *nd, **list, *root;
     int depth, n, i, id, k, visits;
 
-    show[0] = show[1] = 0;
+    for (i = 0; i < BAL_PICK_WORDS; i++)
+        show[i] = 0;
     root = csGetRoot();
     if (root == 0 || *(unsigned char **)(root + 284) == 0)
         return;
@@ -11600,7 +11609,7 @@ void PORT_TEXT portBalanceCarStats(void *stats, int type)
 
 int PORT_TEXT portBalancePickupSlot(int r)
 {
-    unsigned int show[2];
+    unsigned int show[BAL_PICK_WORDS];
     int i, n, k, count;
 
     if (!BAL(TM2_BAL_PICKUP_DRAW))
@@ -12262,7 +12271,7 @@ int *PORT_TEXT portVisualBulletTail(int slot, int *tail)
 }
 /* ---- request 79 (PICKUP_LOOKS.md 10): the special's pickup look ---- */
 #define PS_W(p, o) (*(unsigned int *)((unsigned char *)(p) + (o)))
-extern unsigned char *pickupObjects[];      /* [50] the pickups' model nodes (pickupRegisterObject) */
+extern unsigned char *pickupObjects[];      /* [TM2_MAX_PICKUPS] the pickups' model nodes (pickupRegisterObject) */
 
 /* A mesh of one primitive whose first is a textured quad's camera-facing beam (kind 1): 1. */
 static int PORT_TEXT portPickupSpecialBeam(unsigned char *mesh)
@@ -12350,7 +12359,7 @@ void PORT_TEXT portPickupSpecialBuild(void)
     s->hud = 0;
     if (hud == 0 || hud[0] != 1 || hud[20] < 5)
         return;
-    for (i = 0; i < 50 && m == 0; i++) {
+    for (i = 0; i < TM2_MAX_PICKUPS && m == 0; i++) {
         o = pickupObjects[i];
         if (o == 0)
             continue;
