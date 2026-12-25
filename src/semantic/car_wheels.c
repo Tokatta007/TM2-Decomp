@@ -20,6 +20,7 @@
  *   5. humans in the air turning hard lose speed in proportion;
  *   6. carGroundEffects. */
 #include "semantic/cars.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #include "semantic/world_surfaces.h"   /* request 140: TM2_SECTION_FIRST / _LAST */
 #ifdef TM2_PORT_HAZARDS
 #include "semantic/port_hazards.h"   /* request 38 (ARENA_SWITCHES.md) */
@@ -701,11 +702,11 @@ void __attribute__((section(".text_800EE244"))) carWheelLandingFallRound(TM2Whee
     dx = w->pos[0] - p->x;
     dy = w->pos[1] - p->y;
     ang = ratan2(dx, dy);
-    a = worldRoundSurfaceHeightAt(p, sub_8013FC44(dx * dx + dy * dy), ang);
+    a = worldRoundSurfaceHeightAt(p, TM2_DIST2(dx, dy), ang);
     dx -= c->move[0];
     dy -= c->move[1];
     ang = ratan2(dx, dy);
-    b = worldRoundSurfaceHeightAt(p, sub_8013FC44(dx * dx + dy * dy), ang);
+    b = worldRoundSurfaceHeightAt(p, TM2_DIST2(dx, dy), ang);
     w->fall = (a - b) * 32 / (s16)timerGetFrameTicks();
 }
 
@@ -821,7 +822,7 @@ u8 __attribute__((section(".text_800EEBC0"))) carWheelOverRoundSurface(TM2Wheels
     if (p->cs > 2048 && ang < 0)
         ang += 4096;
     if (ang >= p->sn && ang <= p->cs) {
-        d = sub_8013FC44(dx * dx + dy * dy);
+        d = TM2_DIST2(dx, dy);
         if (d >= p->w && d <= p->l) {
             z = worldRoundSurfaceHeightAt(p, d, ang);
             if (w->f05)
@@ -836,7 +837,7 @@ u8 __attribute__((section(".text_800EEBC0"))) carWheelOverRoundSurface(TM2Wheels
                     dx -= c->move[0];
                     dy -= c->move[1];
                     ang = ratan2(dx, dy);
-                    if (worldRoundSurfaceHeightAt(p, sub_8013FC44(dx * dx + dy * dy), ang) - (w->pos[2] - c->move[2]) < step) {
+                    if (worldRoundSurfaceHeightAt(p, TM2_DIST2(dx, dy), ang) - (w->pos[2] - c->move[2]) < step) {
                         WHEEL_TAKE();
                     } else if (c->surface == s) {
                         WHEEL_TAKE();

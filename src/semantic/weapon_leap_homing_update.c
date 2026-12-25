@@ -37,6 +37,7 @@ extern void *RotMatrixYXZ(const s16 *rotation, void *matrix);
 extern void mathMulTransVec(const void *matrix,const void *input,s32 *output);
 extern void objRegistrySetStep(s32 id, s32 index, s32 value);
 #include "semantic/car_groups.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #include "semantic/car_specials.h"
 /* request 32 (CAR_GROUPS.md): the turbo flame of the leaping car (0x66 = Grasshopper 0x60 + 6) */
 #ifdef TM2_PORT_CAR_GROUPS
@@ -86,7 +87,7 @@ weaponHomingLeapUpdate(void)
     dx = H.target[0] - H.projectile[0];
     dy = H.target[1] - H.projectile[1];
     dz = H.target[2] - H.projectile[2];
-    horizontal = sub_8013FC44(dx * dx + dy * dy);
+    horizontal = TM2_DIST2(dx, dy);
     if (dy == 0)
         dy = 1;
     if (horizontal == 0)

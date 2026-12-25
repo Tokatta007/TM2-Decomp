@@ -1,5 +1,6 @@
 /* Game code (8011..8012 range). Names stay address-based. */
 #include "semantic/cars.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #include "semantic/settings.h"
 
 typedef void (*TM2Method)(u8 *, ...);
@@ -44,15 +45,13 @@ void __attribute__((section(".text_8011E7D8"))) carPairsUpdate(void)
                 carPairVectors[i][j][0] = other[0] - me[0];
                 carPairVectors[i][j][1] = other[1] - me[1];
                 carPairVectors[i][j][2] = other[2] - me[2];
-                VectorNormal(carPairVectors[i][j], carPairDirections[i][j]);
+                TM2_VEC_NORMAL(carPairVectors[i][j], carPairDirections[i][j]);
                 old = carPairHeadings[i][j];
                 a = ratan2(carPairDirections[i][j][0], carPairDirections[i][j][1]);
                 carPairHeadings[i][j] = a;
                 carPairHeadingDeltas[i][j] = a - old;
                 mathBoundAngle(&carPairHeadingDeltas[i][j]);
-                carPairDistances[i][j] = sub_8013FC44(carPairVectors[i][j][0] * carPairVectors[i][j][0]
-                    + carPairVectors[i][j][1] * carPairVectors[i][j][1]
-                    + carPairVectors[i][j][2] * carPairVectors[i][j][2]);
+                carPairDistances[i][j] = TM2_DIST3(carPairVectors[i][j][0], carPairVectors[i][j][1], carPairVectors[i][j][2]);
             }
         }
     }

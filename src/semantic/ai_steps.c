@@ -1,6 +1,7 @@
 /* AI steps (800E8604..): sensing, goals and decisions of one AI car
  * (record aiCars[i]; called from the AI driver, ai_driver.c). */
 #include "semantic/cars.h"
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 #include "semantic/car_groups.h"
 #include "semantic/car_specials.h"   /* request 35: TM2_SPECIAL_TYPE (f006 = the car slot) */
 #include "semantic/car_numbers.h"   /* request 70: TM2_CAR_DEFAULT_TOP_SPEED (a mod car's own top speed) */
@@ -253,7 +254,7 @@ void __attribute__((section(".text_800E8604"))) aiUpdateTargetRange(TM2AI *ai)
     }
     dx = tm->pos[0] - ai->pos[0];
     dy = tm->pos[1] - ai->pos[1];
-    ai->dist = sub_8013FC44(dx * dx + dy * dy);
+    ai->dist = TM2_DIST2(dx, dy);
     ai->dz = tm->pos[2] - ai->pos[2];
     unused = ai->f464;
     if (!ai->f040) {
@@ -331,7 +332,7 @@ void __attribute__((section(".text_800E88C8"))) aiUpdateGoalBearing(TM2AI *ai)
     d[0] = ai->goal[0] + out[0] - ai->pos[0];
     d[1] = ai->goal[1] + out[1] - ai->pos[1];
     ai->goal_dist_prev = ai->goal_dist;
-    ai->goal_dist = sub_8013FC44(d[0] * d[0] + d[1] * d[1]);
+    ai->goal_dist = TM2_DIST2(d[0], d[1]);
     if (ai->f03B || ai->f472 < 10) {
         ai->goal_dist_prev = ai->goal_dist;
         ai->f45B = 0;
@@ -349,7 +350,7 @@ void __attribute__((section(".text_800E89E8"))) aiUpdateGoal2Bearing(TM2AI *ai)
 
     d[0] = ai->goal2[0] - ai->pos[0];
     d[1] = ai->goal2[1] - ai->pos[1];
-    ai->goal2_dist = sub_8013FC44(d[0] * d[0] + d[1] * d[1]);
+    ai->goal2_dist = TM2_DIST2(d[0], d[1]);
     if (!d[1])
         d[1] = 1;
     ai->goal2_angle = ratan2(d[0], d[1]);

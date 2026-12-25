@@ -1859,6 +1859,8 @@ void __attribute__((section(".text_8014FE0C"))) hdpSetNodeIds(s16 *a, s16 *b, Hd
     }
 }
 
+#include "semantic/big_arena.h"   /* request 143: portSumBelow3 */
+
 /* hdpIsPtInSphere: point p within radius r of centre c (large radius: yes). */
 s32 __attribute__((section(".text_8014FE50"))) hdpIsPtInSphere(s32 *p, s32 r, s32 *c)
 {
@@ -1869,10 +1871,17 @@ s32 __attribute__((section(".text_8014FE50"))) hdpIsPtInSphere(s32 *p, s32 r, s3
         d[0] = p[0] - c[0];
         d[1] = p[1] - c[1];
         d[2] = p[2] - c[2];
+#ifdef TM2_PORT_BIG_ARENA
+        /* request 143 (big_arena.h): the sum in 64 bits, so a far point is never read as inside */
+        if (!portSumBelow3(d[0], d[1], d[2], r * r)) {
+            return 0;
+        }
+#else
         sum = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
         if (sum < 0 || sum >= r * r) {
             return 0;
         }
+#endif
     }
     return 1;
 }

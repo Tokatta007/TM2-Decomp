@@ -1,4 +1,5 @@
 #include "semantic/cars.h"   /* u8..u32, TM2HumanRecord / TM2AIRecord */
+#include "semantic/big_arena.h"   /* request 143: TM2_DIST2 / TM2_DIST3 / TM2_VEC_NORMAL */
 /* Raw accesses kept where a field access changes the code (see the uses). */
 #define U8(p,o) (*(u8 *)((u8 *)(p)+(o)))
 #define U16(p,o) (*(u16 *)((u8 *)(p)+(o)))
@@ -130,7 +131,7 @@ void __attribute__((section(".text_80102CC4"))) viewChaseCamera(struct TM2HumanR
     vec[0] = car->cam_look[0] - car->cam_pos[0];
     vec[1] = car->cam_look[1] - car->cam_pos[1];
     vec[2] = car->cam_look[2] - car->cam_pos[2];
-    horizontal = sub_8013FC44(vec[0] * vec[0] + vec[1] * vec[1]);
+    horizontal = TM2_DIST2(vec[0], vec[1]);
     if (vec[1] == 0)
         vec[1] = 1;
     if (horizontal == 0)

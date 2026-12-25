@@ -250,6 +250,11 @@ by carContactResolve only; worldMovingSurfaceCount and the riding accessors (tra
 worldTrackVehiclePos) answer the movers' at level 7 and Hong Kong's at level 8; carContactResolve on a computer car hit
 by a mover's object: the side, head-on and glancing hits take the mover's damage once and no targetDamage; off, at level
 8 or with no movers a plain object.
+TM2_PORT_BIG_ARENA (check 36, request 143, docs/BIG_ARENA.md): portDist2 / portDist3 / portVecNormal / portSumBelow3 in
+.port_text, called only by the sites big_arena.h names; in LinkMips (SquareRoot0 and VectorNormal stubbed): below 2^31
+portDist2 / portDist3 pass the exact sum to SquareRoot0 and return its answer, at and above 2^31 the floor root
+(isqrt) without calling it; portSumBelow3 is the 64-bit compare; portVecNormal passes a fitting vector itself and a
+larger one halved until it fits; hdpIsPtInSphere for far points.
 
 --negative-control on a build without the defines runs checks 1-3, 5, 6, 7, 8, 9, 10, 11, 12 and 13 as if they were
 there (they must fail).
@@ -6410,6 +6415,117 @@ def check_movers(out, callers):
     return good
 
 
+BIG_ARENA_CALLERS = {
+    'portDist2': {'aiChooseNextNode', 'aiUpdateGoal2Bearing', 'aiUpdateGoalBearing', 'aiUpdateTargetRange',
+                  'carCrushContactUpdate', 'carWheelLandingFallRound', 'carWheelOverRoundSurface', 'carWreckUpdate',
+                  'demoWatchNextAiCar', 'viewChaseCamera', 'viewFixedCameraTrack', 'weaponHomingLeapUpdate'},
+    'portDist3': {'carPairsUpdate', 'mathNormalizeVec'},
+    'portVecNormal': {'carPairsUpdate', 'debrisBreakModel'},   # + portBalanceLeapPush with TM2_PORT_BALANCE
+    'portSumBelow3': {'hdpIsPtInSphere'},
+}
+
+
+def check_big_arena(out, callers):
+    """Request 143 (TM2_PORT_BIG_ARENA, docs/BIG_ARENA.md): the 64-bit distances. Static: the four functions'
+    callers (BIG_ARENA_CALLERS). In LinkMips, with SquareRoot0 (sub_8013FC44) stubbed to record its argument and
+    answer a marker, and VectorNormal stubbed to record what it is given: portDist2 / portDist3 on the boundary cases
+    (46340, 46341, sums 2^31 - 1 and 2^31, negative and extreme components) and 400 seeded random ones up to 200,000:
+    below 2^31 SquareRoot0 gets exactly the sum and its answer is returned, at and above 2^31 the floor root and no
+    call; portSumBelow3 against Python's compare; portVecNormal: the caller's own vector when every component is within
+    +-32767 and the sum of squares below 2^31, else a copy halved (>> 1, k times, the least k that fits);
+    hdpIsPtInSphere: a point 2^16 + 1 away on each axis (wrapping in 32 bits) is outside a radius 0xB504 sphere."""
+    import math
+    import random
+    from check_rollback import Image
+    img = Image(out)
+    syms = img.link.symbols
+    need = ('portDist2', 'portDist3', 'portVecNormal', 'portSumBelow3', 'sub_8013FC44', 'VectorNormal',
+            'hdpIsPtInSphere')
+    miss = [n for n in need if n not in syms and n not in img.sizes]
+    if miss:
+        print('36. request 143 big arenas -> FAIL: %s not in the link' % ', '.join(miss))
+        return False
+    bad = []
+    for fn, want in BIG_ARENA_CALLERS.items():
+        got = callers.get(fn, set())
+        if fn == 'portVecNormal' and 'portBalanceLeapPush' in img.sizes:
+            want = want | {'portBalanceLeapPush'}
+        if fn == 'portDist2' and 'weaponHomingLeapUpdateOne' in img.sizes:   # the per-shot body (more cars)
+            want = (want - {'weaponHomingLeapUpdate'}) | {'weaponHomingLeapUpdateOne'}
+        if got != want:
+            bad.append('%s called by %s (want %s)' % (fn, ' '.join(sorted(got)) or 'nothing', ' '.join(sorted(want))))
+    calls = []
+
+    def sqrt_stub(m):
+        calls.append(m.r[4])
+        return (m.r[4] * 7 + 3) & 0x7FFFFFFF
+
+    seen = []
+
+    def vn_stub(m):
+        seen.append((m.r[4], [s32(m.rd(m.r[4] + 4 * i, 4)) for i in range(3)]))
+        return 0
+    lm = LinkMips(img, {'sub_8013FC44': sqrt_stub, 'VectorNormal': vn_stub})
+    rng = random.Random(143)
+    cases = [(46340, 0, 0), (46341, 0, 0), (-46341, 0, 0), (32768, 32768, 0), (32767, 32768, 0), (0, 0, 0),
+             (46340, 1, 0), (26754, 26754, 26754), (26755, 26754, 26754), (-0x80000000, 0, 0),
+             (-0x80000000, -0x80000000, 0x7FFFFFFF), (181000, 181000, 0), (128000, -1, 5)]
+    cases += [tuple(rng.randint(-200000, 200000) for _ in range(3)) for _ in range(200)]
+    cases += [tuple(rng.randint(-30000, 30000) for _ in range(3)) for _ in range(200)]
+    runs = 0
+    for c in cases:
+        for fn, comps in (('portDist2', c[:2]), ('portDist3', c)):
+            total = sum(v * v for v in comps)
+            del calls[:]
+            got = lm.run(fn, comps)
+            runs += 1
+            if total < 1 << 31:
+                want = (total * 7 + 3) & 0x7FFFFFFF
+                if calls != [total] or got != want:
+                    bad.append('%s%s: SquareRoot0 got %s, returned %d (want [%d], %d)' % (fn, comps, calls, got,
+                                                                                          total, want))
+            elif calls or got != math.isqrt(total):
+                bad.append('%s%s = %d, SquareRoot0 calls %s (want %d, none)' % (fn, comps, got, calls,
+                                                                                 math.isqrt(total)))
+        for r in (0, 1, 0xB504, 46340):
+            total = sum(v * v for v in c)
+            got = lm.run('portSumBelow3', c + (r * r,))
+            runs += 1
+            if got != (total < r * r):
+                bad.append('portSumBelow3%s = %d' % (c + (r * r,), got))
+        IN, OUTV = 0x80A70000, 0x80A70100
+        for i, v in enumerate(c):
+            lm.m.wr(IN + 4 * i, 4, v & 0xFFFFFFFF)
+        del seen[:]
+        lm.run('portVecNormal', (IN, OUTV))
+        runs += 1
+        fits = lambda v: all(-32767 <= x <= 32767 for x in v) and sum(x * x for x in v) < 1 << 31
+        v, k = list(c), 0
+        while not fits(v):
+            v, k = [x >> 1 for x in v], k + 1
+        if len(seen) != 1 or seen[0][1] != v or (k == 0) != (seen[0][0] == IN):
+            bad.append('portVecNormal%s: VectorNormal got %s (want %s, %s)' % (c, seen, v,
+                                                                              'its own' if k == 0 else 'a copy'))
+    P, C = 0x80A70200, 0x80A70210
+    for p, ctr, want in (((0x10001, 0x10001, 0), (0, 0, 0), 0), ((100, 0, 0), (0, 0, 0), 1),
+                         ((0x10001, 0, 0), (1, 0, 0), 0), ((46000, 0, 0), (0, 0, 0), 1),
+                         ((46341, 0, 0), (0, 0, 0), 0), ((-40000, 40000, 0), (0, 0, 0), 0)):
+        for i in range(3):
+            lm.m.wr(P + 4 * i, 4, p[i] & 0xFFFFFFFF)
+            lm.m.wr(C + 4 * i, 4, ctr[i] & 0xFFFFFFFF)
+        got = lm.run('hdpIsPtInSphere', (P, 0xB504, C))
+        runs += 1
+        if got != want:
+            bad.append('hdpIsPtInSphere(%s, 0xB504, %s) = %d (want %d)' % (p, ctr, got, want))
+    good = not bad
+    print('36. request 143: 64-bit distances (%d runs): the callers, SquareRoot0 below 2^31 and the floor root above, '
+          'the 64-bit compare, VectorNormal on a fitting vector, hdpIsPtInSphere far away -> %s' % (
+              runs, 'ok' if good else 'FAIL'))
+    for b in bad[:12]:
+        print('     ' + b)
+    return good
+
+
 def check(out, names, e0, defined=True, expect=False, limits=None):
     link = Link(out)
     rows, kinds = load_functions(out)
@@ -6444,6 +6560,7 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     human_wreck = 'TM2_PORT_HUMAN_WRECK' in names or not defined
     surfaces = 'TM2_PORT_SURFACES' in names or not defined
     movers = 'TM2_PORT_MOVERS' in names or not defined
+    big_arena = 'TM2_PORT_BIG_ARENA' in names or not defined
 
     def port_fns(label, fns, rand_reach=True, allowed_rand=()):
         missing = sorted(n for n in fns if kinds.get(n) != 'port')
@@ -7067,6 +7184,9 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     if movers:
         ok = port_fns('35. movers', ('portMoverFind',)) and ok
         ok = check_movers(out, callers) and ok             # 35. request 141
+    if big_arena:
+        ok = port_fns('36. big arenas', ('portDist2', 'portDist3', 'portVecNormal', 'portSumBelow3')) and ok
+        ok = check_big_arena(out, callers) and ok          # 36. request 143
 
     bad = []
     for name, size in STORAGE.items():
@@ -7123,7 +7243,7 @@ def main():
     relevant = names & (OUR_DEFINES | RENDER_DEFINES | {'TM2_PORT_DARK_TOOTH', 'TM2_PORT_DT_PLAYER',
                                                         'TM2_PORT_DT_SWOOP', 'TM2_PORT_TEAM_LOCKS',
                                                         'TM2_PORT_HUMAN_WRECK', 'TM2_PORT_SURFACES',
-                                                        'TM2_PORT_MOVERS'})
+                                                        'TM2_PORT_MOVERS', 'TM2_PORT_BIG_ARENA'})
     if not relevant and not a.negative_control:
         print('requests 42 / 46 / 47: no TM2_PORT_DARK_TOOTH / _DT_PLAYER / _VISUAL / _CAR_NUMBERS / _FAR_LOD / '
               '_FAR_DISTANCE / _RENDER_SLOTS in %s: nothing to check' % a.out)
