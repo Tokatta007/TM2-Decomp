@@ -41,6 +41,7 @@
 #include "semantic/movers.h"   /* request 141: portMovers, portMoverCount */
 #include "semantic/big_arena.h"   /* request 143: portDist2 / portDist3 / portVecNormal */
 #include "semantic/pickups.h"   /* request 144: TM2_MAX_PICKUPS */
+#include "semantic/big_level.h"   /* request 145: portLevelDmdArea, portLevelLoad */
 #include "semantic/port_rollback.h"
 #include "semantic/port_far_lod.h"    /* request 98: struct TM2PortFarLodBudget */
 #include "semantic/port_mod_arena.h"  /* request 114: TM2PortArenaRules */
@@ -588,10 +589,18 @@ void PORT_TEXT portFarLodScanLevel(void)
 
     portFarLodCount = 0;
     portFarLodNear.count = 0;   /* request 46 item 6 */
+#if TM2_BIG_LEVEL
+    /* request 145: where the level file was loaded; its root words are built for 0x80019C40 */
+    count = ((unsigned int *)TM2_LEVEL_BASE())[6];
+    roots = (void **)(TM2_LEVEL_BASE() + 0x1C);
+    for (i = 0; i < count && roots[i] != 0; i++)
+        portFarLodScan((char *)roots[i] + (TM2_LEVEL_BASE() - TM2_RETAIL_LEVEL_DMD));
+#else
     count = *(unsigned int *)0x80019C58;
     roots = (void **)0x80019C5C;
     for (i = 0; i < count && roots[i] != 0; i++)
         portFarLodScan(roots[i]);
+#endif
 }
 
 /* Request 46 item 6: with portFarLodNearScale s (2..16) every listed record still holding its band of the scan
@@ -15138,7 +15147,11 @@ int PORT_TEXT portDmdMutableList(unsigned int *out, int max)
     o.out = out;
     o.max = max;
     o.n = 0;
+#if TM2_BIG_LEVEL
+    portDmdWalkFile(&o, TM2_LEVEL_BASE());   /* request 145: where the level file was loaded */
+#else
     portDmdWalkFile(&o, TM2_RB_LEVEL_DMD);
+#endif
     for (i = 1; i < TM2_RB_DMD_IMAGES; i++)
         portDmdWalkFile(&o, portDmdImages.base[i]);
     if (o.n > max)
@@ -15238,6 +15251,16 @@ int portBalancePCShieldLive PORT_BSS = 0;
    only with TM2_PORT_MOVERS, match state */
 struct TM2PortMover portMovers[TM2_MOVERS_MAX] PORT_BSS = {{{0}}};
 int portMoverCount PORT_BSS = 0;
+#if TM2_BIG_LEVEL
+/* request 145 (big_level.h, BIG_LEVEL.md): the level DMD's load area and its switch; only with TM2_PORT_BIG_LEVEL.
+   Load-time state: written by portLevelLoad, the same for the whole match (the level nodes' fields a step writes are
+   the dmd row's, portDmdMutableList) */
+unsigned int portLevelOptions PORT_BSS = 0;
+unsigned int portLevelDmdBase PORT_BSS = 0;
+unsigned int portLevelDmdSize PORT_BSS = 0;
+unsigned int portLevelRelocMarks[TM2_PORT_LEVEL_DMD_AREA_BYTES / 128] PORT_BSS = {0};
+int portLevelDmdArea[TM2_PORT_LEVEL_DMD_AREA_BYTES / 4] PORT_BSS __attribute__((aligned(8))) = {0};
+#endif
 unsigned int portStackGuard[TM2_PORT_STACK_GUARD / 4] PORT_BSS = {0};
 unsigned int portStack[TM2_PORT_STACK / 4] PORT_BSS __attribute__((aligned(8))) = {0};
 
@@ -16021,5 +16044,162 @@ void PORT_TEXT portVecNormal(int *in, int *out)
     VectorNormal(p, out);
 }
 #endif /* TM2_PORT_BIG_ARENA */
+
+
+#if TM2_BIG_LEVEL
+/* ---- request 145 (big_level.h, docs/BIG_LEVEL.md): the level DMD in portLevelDmdArea ----
+ * Retail never relocates the level file (it loads where its pointers are built, 0x80019C40), so there is no retail
+ * relocation to call: modelRelocate (the cars') would also re-point every mesh's textures (modelRemapTextures, which
+ * retail never runs on the level), write 0xB1 into byte +1 of every node (a data byte in level nodes: type 9's), add
+ * the delta to the meshes' +8 word that points past the file (the same word in every mesh of a file), and miss type
+ * 9's +0x0C (AnimSteps.child, which animSetStep and animControl follow). So the level gets its own walk, the same
+ * node layouts as modelRelocate: from every root, each node once, and every pointer word of a node (modelRelocate's,
+ * plus type 9's +0x0C) moved by delta when it points inside the file; a word pointing anywhere else, the header, the
+ * file's trailing copy of the root list, and every other byte are left as loaded. The bit marks (portLevelRelocMarks,
+ * one bit per word of the area) keep a word shared by several parents from moving twice. Over the 14 arenas of the
+ * disc this moves every word that points inside its file but those of the header and of the trailing root list
+ * (tools/check_custom.py check 38). */
+/* bit for byte offset o (word aligned) of the file: set it; 1 if it was already set */
+static int PORT_TEXT portLevelMark(unsigned int o)
+{
+    unsigned int *w = &portLevelRelocMarks[o >> 7];
+    unsigned int b = 1u << ((o >> 2) & 31);
+
+    if (*w & b)
+        return 1;
+    *w |= b;
+    return 0;
+}
+
+/* the pointer word at file offset o: moved by the delta (portLevelDmdBase - 0x80019C40, once) when it points inside the file; returns the node offset
+ * it names inside the file, or -1 (zero, outside the file, not word aligned, or the word itself outside) */
+static int PORT_TEXT portLevelFix(unsigned int o)
+{
+    unsigned int *p, v, t;
+
+    if (o > portLevelDmdSize - 4 || (o & 3))
+        return -1;
+    p = (unsigned int *)(portLevelDmdBase + o);
+    if (!portLevelMark(o)) {
+        v = *p - TM2_RETAIL_LEVEL_DMD;
+        if (v < portLevelDmdSize)
+            *p += portLevelDmdBase - TM2_RETAIL_LEVEL_DMD;
+    }
+    t = *p - portLevelDmdBase;
+    return t < portLevelDmdSize && !(t & 3) ? (int)t : -1;
+}
+
+/* node at file offset o and everything below it (depth bounds a malformed file's chain); returns the nodes walked */
+static int PORT_TEXT portLevelWalk(int o, int depth)
+{
+    unsigned char *n;
+    unsigned int at, cnt, i;
+    int c, r, k, done;
+
+    if (o < 0 || (unsigned int)o > portLevelDmdSize - 8 || depth > 512 || portLevelMark((unsigned int)o))
+        return 0;
+    n = (unsigned char *)(portLevelDmdBase + o);
+    done = 1;
+    at = 0;
+    cnt = 0;
+    switch (n[0]) {
+    case 0:   /* mesh: three pointer words, no children */
+        portLevelFix(o + 4);
+        portLevelFix(o + 8);
+        portLevelFix(o + 12);
+        return done;
+    case 1:  cnt = n[20]; at = 24; break;
+    case 2:   /* LOD: records, each with its child at +8 */
+        if ((unsigned int)o + 20 > portLevelDmdSize)
+            return done;
+        cnt = *(unsigned int *)(n + 16);
+        for (i = 0; i < cnt && (unsigned int)o + 20 + 4 * i <= portLevelDmdSize - 4; i++) {
+            r = portLevelFix(o + 20 + 4 * i);
+            if (r >= 0)
+                done += portLevelWalk(portLevelFix(r + 8), depth + 1);
+        }
+        return done;
+    case 3:  cnt = n[11]; at = 32; done += portLevelWalk(portLevelFix(o + 28), depth + 1); break;   /* + the anim child */
+    case 4:  cnt = n[18]; at = 20; break;
+    case 5:  cnt = n[38]; at = 40; break;
+    case 7:
+    case 8:  return done + portLevelWalk(portLevelFix(o + 12), depth + 1);   /* the hit box's animation */
+    case 9:  cnt = n[6]; at = 16; done += portLevelWalk(portLevelFix(o + 12), depth + 1); break;   /* + the step child */
+    case 11:  /* zone: the two children, and the region words (moved, not walked, as modelRelocate) */
+        for (i = 0; i < n[6]; i++)
+            portLevelFix(o + 16 + 4 * i);
+        done += portLevelWalk(portLevelFix(o + 8), depth + 1);
+        return done + portLevelWalk(portLevelFix(o + 12), depth + 1);
+    case 12: cnt = *(unsigned short *)(n + 6); at = 8; break;
+    default:
+        return done;   /* no pointer words (modelRelocate: none) */
+    }
+    for (i = 0; i < cnt; i++) {
+        k = o + at + 4 * i;
+        c = portLevelFix(k);
+        done += portLevelWalk(c, depth + 1);
+    }
+    return done;
+}
+
+/* Every root of the level file at portLevelDmdBase (size portLevelDmdSize), built for 0x80019C40: the root words +
+ * delta, a zero root stopping as in worldLoadStartObjects. The header and its root words stay as loaded (every reader
+ * adds the delta to a root word, as assetInstallImage does for a car). Returns the nodes walked, -1 if not a level
+ * file (PSXD, version 0x43, roots inside the file). */
+int PORT_TEXT portLevelRelocate(void)
+{
+    unsigned int *h = (unsigned int *)portLevelDmdBase;
+    unsigned int i, words;
+    int n;
+
+    if (portLevelDmdSize < 0x20 || h[0] != 0x50535844u || h[1] != 0x43u || h[6] > (portLevelDmdSize - 0x1C) / 4)
+        return -1;
+    words = (portLevelDmdSize + 127) / 128;
+    for (i = 0; i < words; i++)
+        portLevelRelocMarks[i] = 0;
+    n = 0;
+    for (i = 0; i < h[6] && h[7 + i] != 0; i++)
+        n += portLevelWalk((int)(h[7 + i] - TM2_RETAIL_LEVEL_DMD), 0);
+    return n;
+}
+
+unsigned int PORT_TEXT portLevelBase(void)
+{
+    return portLevelDmdBase ? portLevelDmdBase : TM2_RETAIL_LEVEL_DMD;
+}
+
+extern int fileioOpenFile(char *name, int *size);
+extern int fileioClose(int fd);
+
+/* sessionLoadArenaAndCars' level DMD load. With portLevelOptions bit 0 (TM2_PORT_LEVEL_OPT_AREA): into
+ * portLevelDmdArea, then relocated there (once: the round starts' worldLoadStartObjects read it as it is); returns 0
+ * (nothing taken at 0x80019C40: the car DMDs that follow the level there start at 0x80019C40). A file whose size,
+ * rounded up to whole sectors (fileioReadFile's read), does not fit the area is not read: portLevelDmdSize 0. Bit 0
+ * clear: retail's load at 0x80019C40 (its size). portLevelDmdBase / portLevelDmdSize say where it went. */
+int PORT_TEXT portLevelLoad(char *name)
+{
+    int size, fd;
+
+    if (!(portLevelOptions & TM2_PORT_LEVEL_OPT_AREA)) {
+        portLevelDmdBase = TM2_RETAIL_LEVEL_DMD;
+        portLevelDmdSize = fileioLoadFileIntoRam((unsigned char *)TM2_RETAIL_LEVEL_DMD, name);
+        return (int)portLevelDmdSize;
+    }
+    portLevelDmdBase = (unsigned int)portLevelDmdArea;
+    portLevelDmdSize = 0;
+    size = 0;
+    fd = fileioOpenFile(name, &size);
+    if (fd)
+        fileioClose(fd);
+    if (size < 0 || (unsigned int)(size + 2047) / 2048 * 2048 > TM2_PORT_LEVEL_DMD_AREA_BYTES)
+        return 0;
+    size = fileioLoadFileIntoRam((unsigned char *)portLevelDmdArea, name);
+    if (size <= 0 || (unsigned int)(size + 2047) / 2048 * 2048 > TM2_PORT_LEVEL_DMD_AREA_BYTES)
+        return 0;
+    portLevelDmdSize = (unsigned int)size;
+    portLevelRelocate();
+    return 0;
+}
+#endif /* TM2_BIG_LEVEL */
 
 #endif /* TM2_PORT_VARIANT */

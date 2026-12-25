@@ -260,6 +260,12 @@ with room for TM2_MAX_PICKUPS entries, no relocation reaching the retail tables;
 last slot and refuses N, pickupSlotsReset clears every slot's active word, objRegistriesReset every node,
 pickupRegisterObject stores the last slot and refuses N, pickupSetVisible reaches the last slot's model and sprite,
 portBalancePickupSlot counts and picks a taken slot past 64.
+TM2_PORT_BIG_LEVEL (check 38, request 145, docs/BIG_LEVEL.md): portLevelDmdArea (TM2_PORT_LEVEL_DMD_AREA_BYTES) and
+its marks in port memory; in LinkMips, each of the disc's 14 arena DMDs (read from the disc image) copied into the
+area: portLevelRelocate moves exactly the words that point inside the file (but the header's and the trailing root
+list's) by the delta and leaves every other byte; worldLoadStartObjects, twice (two round starts), hands
+dbscanHierarchy the roots + delta and the file's world shift, and changes nothing; portLevelLoad with the bit clear
+loads at 0x80019C40 (its size), with it set into the area (0, relocated), and refuses a file too big for the area.
 
 --negative-control on a build without the defines runs checks 1-3, 5, 6, 7, 8, 9, 10, 11, 12 and 13 as if they were
 there (they must fail).
@@ -6679,6 +6685,153 @@ def check_many_pickups(out, rows, relocs, limits):
     return good
 
 
+BIG_LEVEL_FILES = ('FREEWAY', 'DISH', 'PARIS', 'PARIS2', 'ISLANDS', 'ROOF', 'ROOF2', 'GLACIER', 'GLACIER2', 'DEN', 'HKONG',
+                   'SWAMP', 'BURB', 'SROOF')
+
+
+def check_big_level(out, limits):
+    """Request 145 (TM2_PORT_BIG_LEVEL, docs/BIG_LEVEL.md): portLevelDmdArea and portLevelRelocMarks in port memory
+    with room for TM2_PORT_LEVEL_DMD_AREA_BYTES (and its bits). In LinkMips, for every arena DMD of the disc (read-only
+    from the disc image, tools/dmd_lod_dump.Disc), the file copied to the area: portLevelRelocate moves by the delta
+    (area - 0x80019C40) every aligned word whose value points inside the file, except the header (up to the roots)
+    and the root list the file repeats at its end, and leaves every other byte as loaded (the meshes' +8 word that
+    points past the file, the flag bytes, the textures); worldLoadStartObjects (stubbed: dbscanHierarchy records,
+    renderSetWorldShift, printf and the port's scans) run twice hands dbscanHierarchy each root + delta with the
+    file's world shift both times and writes nothing in the file. portLevelLoad (the file layer stubbed): bit 0 clear
+    loads at 0x80019C40 and returns the size; set, into the area, returns 0, relocated; a file one sector too big is
+    not read (size 0)."""
+    import os
+    import struct
+    from check_rollback import Image
+    sys.path.insert(0, str(ROOT / 'tools'))
+    from dmd_lod_dump import Disc, DEFAULT_BIN
+    img = Image(out)
+    syms = img.link.symbols
+    area_bytes = (limits or {}).get('levelarea', 0)
+    if area_bytes <= 0:
+        print('38. request 145: no level area in this link (its limit is retail\'s) -> ok')
+        return True
+    need = ('portLevelDmdArea', 'portLevelRelocMarks', 'portLevelDmdBase', 'portLevelDmdSize', 'portLevelOptions',
+            'portLevelRelocate', 'portLevelLoad', 'worldLoadStartObjects')
+    miss = [n for n in need if n not in syms and n not in img.sizes]
+    if miss:
+        print('38. request 145 big level -> FAIL: %s not in the link' % ', '.join(miss))
+        return False
+    A = lambda n: syms[n]['address'] if n in syms else img.sizes[n][0]
+    addrs = sorted({v['address'] for v in syms.values()})
+    bad, runs = [], 0
+
+    def room(name):
+        a = A(name)
+        nxt = next((x for x in addrs if x > a), None)
+        return (nxt - a) if nxt is not None else 1 << 30
+    AREA, MARKS = A('portLevelDmdArea'), A('portLevelRelocMarks')
+    for name, a, size in (('portLevelDmdArea', AREA, area_bytes), ('portLevelRelocMarks', MARKS, area_bytes // 32)):
+        if a < 0x80200000 or room(name) < size:
+            bad.append('%s at %08X with %d bytes (want port memory, %d bytes)' % (name, a, room(name), size))
+    if not os.path.exists(DEFAULT_BIN):
+        print('38. request 145 big level -> FAIL: no disc image (%s) for the arena files' % DEFAULT_BIN)
+        return False
+    disc = Disc(DEFAULT_BIN)
+    ORG = 0x80019C40
+    delta = (AREA - ORG) & 0xFFFFFFFF
+    BASE, SIZE, OPT = A('portLevelDmdBase'), A('portLevelDmdSize'), A('portLevelOptions')
+
+    def put(lm, at, data):
+        mem = lm.m.mem
+        for k, b in enumerate(data):
+            mem[at + k] = b
+
+    nodes_total = 0
+    for name in BIG_LEVEL_FILES:
+        d = disc.get('/DMD/%s.DMD' % name)
+        n = len(d)
+        u = lambda o: struct.unpack_from('<I', d, o)[0]
+        count = u(0x18)
+        roots = []
+        for i in range(count):
+            if u(0x1C + 4 * i) == 0:
+                break
+            roots.append(u(0x1C + 4 * i))
+        head_end, tail = 0x1C + 4 * count, n - 4 * len(roots)
+        tail_ok = [u(tail + 4 * i) for i in range(len(roots))] == roots
+        calls = []
+        stubs = {'dbscanHierarchy': lambda m: calls.append((m.r[4], s32(m.r[5]))),
+                 'renderSetWorldShift': lambda m: 0, 'printf': lambda m: 0, 'portFarLodScanLevel': lambda m: 0,
+                 'portPickupSpecialBuild': lambda m: 0, 'portGlacierFire': lambda m: 0}
+        lm = LinkMips(img, stubs)
+        put(lm, AREA, d)
+        lm.m.wr(BASE, 4, AREA)
+        lm.m.wr(SIZE, 4, n)
+        walked = s32(lm.run('portLevelRelocate'))
+        runs += 1
+        nodes_total += max(walked, 0)
+        wrong = []
+        for o in range(0, n - 3, 4):
+            v = u(o)
+            want = v
+            if head_end <= o < (tail if tail_ok else n) and 0 <= v - ORG < n:
+                want = (v + delta) & 0xFFFFFFFF
+            got = lm.m.rd(AREA + o, 4)
+            if got != want:
+                wrong.append('+%06X %08X -> %08X (want %08X)' % (o, v, got, want))
+        tail_bytes = [lm.m.rd(AREA + o, 1) for o in range(n & ~3, n)]
+        if tail_bytes != list(d[n & ~3:]):
+            wrong.append('the last bytes changed')
+        if walked <= 0 or wrong or not tail_ok:
+            bad.append('%s: %d nodes walked, %d words wrong%s: %s' % (
+                name, walked, len(wrong), '' if tail_ok else ' (no trailing root list)', '; '.join(wrong[:3])))
+            continue
+        before = [lm.m.rd(AREA + o, 4) for o in range(0, n - 3, 4)]
+        for rnd in range(2):
+            del calls[:]
+            lm.run('worldLoadStartObjects', (0,))
+            runs += 1
+            want = [((r + delta) & 0xFFFFFFFF, s32(u(0x10))) for r in roots]
+            if calls != want:
+                bad.append('%s round %d: dbscanHierarchy got %s (want %s)' % (
+                    name, rnd + 1, ['%08X/%d' % c for c in calls[:3]], ['%08X/%d' % c for c in want[:3]]))
+        if [lm.m.rd(AREA + o, 4) for o in range(0, n - 3, 4)] != before:
+            bad.append('%s: worldLoadStartObjects wrote in the file' % name)
+
+    # portLevelLoad: the file layer stubbed (one file, its size given by fileioOpenFile)
+    d = disc.get('/DMD/FREEWAY.DMD')
+    for opt, fake, want_ret, want_base, want_size in ((0, len(d), len(d), ORG, len(d)),
+                                                      (1, len(d), 0, AREA, len(d)),
+                                                      (1, area_bytes + 1, 0, AREA, 0)):
+        loads = []
+
+        def opn(m, fake=fake):
+            m.wr(m.r[5], 4, fake)
+            return 1
+
+        def ld(m, fake=fake):
+            loads.append(m.r[4])
+            put(lm, m.r[4], d)
+            return fake
+        lm = LinkMips(img, {'fileioOpenFile': opn, 'fileioClose': lambda m: 0, 'fileioLoadFileIntoRam': ld})
+        lm.m.wr(OPT, 4, opt)
+        ret = s32(lm.run('portLevelLoad', (0x80A70000,)))
+        runs += 1
+        base, size = lm.m.rd(BASE, 4), lm.m.rd(SIZE, 4)
+        moved = want_size and want_base == AREA
+        n = len(d)
+        u = lambda o: struct.unpack_from('<I', d, o)[0]
+        ptrs = [o for o in range(0x1C + 4 * u(0x18), n // 2, 4) if 0 <= u(o) - ORG < n][:64]
+        unmoved = [o for o in ptrs if lm.m.rd(want_base + o, 4) != ((u(o) + delta) & 0xFFFFFFFF if moved else u(o))]
+        want_loads = [] if fake > area_bytes else [want_base]
+        if ret != want_ret or base != want_base or size != want_size or loads != want_loads or (want_size and unmoved):
+            bad.append('portLevelLoad bit %d, a %d-byte file: returns %d, base %08X, size %d, loads %s' % (
+                opt, fake, ret, base, size, ['%08X' % x for x in loads]))
+    good = not bad
+    print('38. request 145: the level area (%d bytes) in port memory; %d arenas relocated there (%d nodes, %d runs): '
+          'every pointer inside the file moved once, every other byte kept, the round starts read it as it is; '
+          'the load\'s three cases -> %s' % (area_bytes, len(BIG_LEVEL_FILES), nodes_total, runs, 'ok' if good else 'FAIL'))
+    for b in bad[:12]:
+        print('     ' + b)
+    return good
+
+
 def check(out, names, e0, defined=True, expect=False, limits=None):
     link = Link(out)
     rows, kinds = load_functions(out)
@@ -6715,6 +6868,7 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     movers = 'TM2_PORT_MOVERS' in names or not defined
     big_arena = 'TM2_PORT_BIG_ARENA' in names or not defined
     many_pickups = 'TM2_PORT_MANY_PICKUPS' in names or not defined
+    big_level = 'TM2_PORT_BIG_LEVEL' in names or not defined
 
     def port_fns(label, fns, rand_reach=True, allowed_rand=()):
         missing = sorted(n for n in fns if kinds.get(n) != 'port')
@@ -7343,6 +7497,8 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
         ok = check_big_arena(out, callers) and ok          # 36. request 143
     if many_pickups:
         ok = check_many_pickups(out, rows, relocs, limits) and ok   # 37. request 144
+    if big_level:
+        ok = check_big_level(out, limits) and ok          # 38. request 145
 
     bad = []
     for name, size in STORAGE.items():
@@ -7400,7 +7556,7 @@ def main():
                                                         'TM2_PORT_DT_SWOOP', 'TM2_PORT_TEAM_LOCKS',
                                                         'TM2_PORT_HUMAN_WRECK', 'TM2_PORT_SURFACES',
                                                         'TM2_PORT_MOVERS', 'TM2_PORT_BIG_ARENA',
-                                                        'TM2_PORT_MANY_PICKUPS'})
+                                                        'TM2_PORT_MANY_PICKUPS', 'TM2_PORT_BIG_LEVEL'})
     if not relevant and not a.negative_control:
         print('requests 42 / 46 / 47: no TM2_PORT_DARK_TOOTH / _DT_PLAYER / _VISUAL / _CAR_NUMBERS / _FAR_LOD / '
               '_FAR_DISTANCE / _RENDER_SLOTS in %s: nothing to check' % a.out)
