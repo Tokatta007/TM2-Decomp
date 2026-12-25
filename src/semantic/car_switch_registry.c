@@ -9,6 +9,7 @@ typedef signed int s32;
 extern u8 *carDamageStageObjects[16];
 extern u8 *carTireSwitchObjects[16][3];
 extern u8 *pickupObjects[50];
+#include "semantic/pickups.h"   /* request 144: TM2_MAX_PICKUPS */
 #include "semantic/car_groups.h"
 
 /* register owner's (+284) node's choice object (type 9) for group id>>4 and reset its state */
@@ -131,7 +132,7 @@ void __attribute__((section(".text_801248C8"))) pickupRegisterObject(u8 *object,
             index = *(u16 *)(object + 16);
         else
             return;
-        if (index < 50)
+        if (index < TM2_MAX_PICKUPS)
             pickupObjects[index] = object;
     }
 }
@@ -148,10 +149,10 @@ void __attribute__((section(".text_8012493C"))) pickupSetVisible(s32 id, s32 ind
         table = pickupObjects;
         slot = &table[index];
         if ((*slot)[0] == 1) {
-            if (index < 50)
+            if (index < TM2_MAX_PICKUPS)
                 pickupModelSetVisible(*slot, value);
         } else if ((*slot)[0] == 4) {
-            if (index < 50)
+            if (index < TM2_MAX_PICKUPS)
                 pickupSpriteSetVisible(*slot, value);
         }
     }

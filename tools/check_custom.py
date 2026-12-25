@@ -255,6 +255,11 @@ TM2_PORT_BIG_ARENA (check 36, request 143, docs/BIG_ARENA.md): portDist2 / portD
 portDist2 / portDist3 pass the exact sum to SquareRoot0 and return its answer, at and above 2^31 the floor root
 (isqrt) without calling it; portSumBelow3 is the 64-bit compare; portVecNormal passes a fitting vector itself and a
 larger one halved until it fits; hdpIsPtInSphere for far points.
+TM2_PORT_MANY_PICKUPS (check 37, request 144, docs/MANY_PICKUPS.md): pickupSlots / pickupObjects in port memory
+with room for TM2_MAX_PICKUPS entries, no relocation reaching the retail tables; in LinkMips: pickupRegister takes the
+last slot and refuses N, pickupSlotsReset clears every slot's active word, objRegistriesReset every node,
+pickupRegisterObject stores the last slot and refuses N, pickupSetVisible reaches the last slot's model and sprite,
+portBalancePickupSlot counts and picks a taken slot past 64.
 
 --negative-control on a build without the defines runs checks 1-3, 5, 6, 7, 8, 9, 10, 11, 12 and 13 as if they were
 there (they must fail).
@@ -6526,6 +6531,154 @@ def check_big_arena(out, callers):
     return good
 
 
+PICKUP_RETAIL = ((0x80183F7C, 50 * 16), (0x8018F6BC, 50 * 4))   # pickupSlots, pickupObjects, retail
+
+
+def check_many_pickups(out, rows, relocs, limits):
+    """Request 144 (TM2_PORT_MANY_PICKUPS, docs/MANY_PICKUPS.md): pickupSlots (16 bytes) and pickupObjects (4) in port
+    memory with room for TM2_MAX_PICKUPS (N) entries each; no relocation of the link reaches the retail tables' storage
+    (by the address map). In LinkMips (pickupModelSetVisible / pickupSpriteSetVisible / carStatsDerive / csGetRoot
+    stubbed): pickupRegister on slot N - 1 fills it and counts it, on N does nothing; pickupSlotsReset clears every
+    slot's active word (+2) and leaves the rest; objRegistriesReset clears every node; pickupRegisterObject stores slot
+    N - 1 (a model's +22, a sprite's +16) and refuses N; pickupSetVisible reaches slot N - 1's model and sprite setters;
+    with TM2_PORT_BALANCE, portBalancePickupSlot with bit 23 on a made-up tree of N pickups (slots 3 and N - 2 taken)
+    counts 2 and answers each by the draw, and with the bit clear r % pickupRegisteredCount."""
+    import bisect
+    from check_rollback import Image
+    img = Image(out)
+    syms = img.link.symbols
+    n_max = (limits or {}).get('pickups', 50)
+    need = ('pickupSlots', 'pickupObjects', 'pickupRegister', 'pickupSlotsReset', 'objRegistriesReset',
+            'pickupRegisterObject', 'pickupSetVisible', 'pickupRegisteredCount')
+    miss = [n for n in need if n not in syms and n not in img.sizes]
+    if miss:
+        print('37. request 144 pickups -> FAIL: %s not in the link' % ', '.join(miss))
+        return False
+    A = lambda n: syms[n]['address'] if n in syms else img.sizes[n][0]
+    addrs = sorted({v['address'] for k, v in syms.items() if k != 'pickupSlotsFlagField'})   # (+2: an alias)
+    bad, runs = [], 0
+
+    def room(name):
+        a = A(name)
+        nxt = next((x for x in addrs if x > a), None)
+        return (nxt - a) if nxt is not None else 1 << 30
+    SL, OB = A('pickupSlots'), A('pickupObjects')
+    moved = n_max > 50       # (the placement links force the limits to retail's: the tables stay, unmoved)
+    for name, a, size in (('pickupSlots', SL, 16), ('pickupObjects', OB, 4)):
+        if moved and (a < 0x80200000 or room(name) < size * n_max):
+            bad.append('%s at %08X with %d bytes (want port memory, %d entries)' % (name, a, room(name), n_max))
+    starts = sorted(r[0] for r in rows)
+    fn_at = {r[0]: r[2] for r in rows}
+
+    def owner(a):
+        k = bisect.bisect_right(starts, a) - 1
+        return fn_at[starts[k]] if k >= 0 else '?'
+    am = AddrMap.read(out / 'addrmap.tsv')
+    for va, size in PICKUP_RETAIL if moved else ():
+        old = next((r[2] + va - r[0] for r in am.rows if r[0] <= va < r[1] and r[1] - r[0] == r[3] - r[2]), None)
+        if old is None:
+            continue      # (pickupObjects: retail's definition is not compiled when the table moves)
+        reach = {owner(p_c) for p_c, rtype, v_c, item, sym in relocs if old <= v_c < old + size}
+        if reach:
+            bad.append('the retail table at %08X is still reached from %s' % (va, ' '.join(sorted(reach))))
+
+    seen = []
+    stubs = {'pickupModelSetVisible': lambda m: seen.append(('model', m.r[4], m.r[5])),
+             'pickupSpriteSetVisible': lambda m: seen.append(('sprite', m.r[4], m.r[5])),
+             'carStatsDerive': lambda m: 0}
+    N = n_max
+    CNT = A('pickupRegisteredCount')
+    V = 0x80A70000
+    lm = LinkMips(img, stubs)
+    for i in range(3):
+        lm.m.wr(V + 4 * i, 4, (1000 * (i + 1)) & 0xFFFFFFFF)
+    lm.m.wr(CNT, 4, 0)
+    for k in range(16 * N):
+        lm.m.wr(SL + k, 1, 0)
+    # whatever follows the table: zero when moved (so a register past it would show); retail's 51 bound would
+    # write slot 50 (pickupAmmoTable) if its +2 were 0, so at the retail limit it is left non-zero
+    lm.m.wr(SL + 16 * N, 4, 0 if moved else 0x5A5A5A5A)
+    after = lm.m.rd(SL + 16 * N, 4)
+    lm.run('pickupRegister', (V, 405, N - 1))
+    lm.run('pickupRegister', (V, 406, N))
+    runs += 2
+    got = [lm.m.rd(SL + 16 * (N - 1) + o, n) for o, n in ((2, 2), (4, 4), (8, 4), (12, 4))]
+    if lm.m.rd(CNT, 4) != 1 or got[0] != 1 or got[1:] != [1000, 2000, 3000] or \
+            lm.m.rd(SL + 16 * N, 4) != after:
+        bad.append('pickupRegister: slot %d %s, count %d, past the table %08X' % (
+            N - 1, got, lm.m.rd(CNT, 4), lm.m.rd(SL + 16 * N, 4)))
+    for i in range(N):
+        lm.m.wr(SL + 16 * i, 2, 401 + i % 30)
+        lm.m.wr(SL + 16 * i + 2, 2, 1)
+    lm.run('pickupSlotsReset')
+    runs += 1
+    left = [i for i in range(N) if lm.m.rd(SL + 16 * i + 2, 2)]
+    ids = [i for i in range(N) if lm.m.rd(SL + 16 * i, 2) != 401 + i % 30]
+    if left or ids or lm.m.rd(CNT, 4) != 0:
+        bad.append('pickupSlotsReset: active left in %s, ids changed in %s' % (left[:8], ids[:8]))
+    for i in range(N + 1):
+        lm.m.wr(OB + 4 * i, 4, 0x80A10000 + i)
+    lm.run('objRegistriesReset')
+    runs += 1
+    left = [i for i in range(N) if lm.m.rd(OB + 4 * i, 4)]
+    if left:
+        bad.append('objRegistriesReset: nodes left in %s' % left[:8])
+    MODEL, SPRITE = 0x80A72000, 0x80A72100
+    lm.m.wr(MODEL, 1, 1)
+    lm.m.wr(MODEL + 22, 2, N - 1)
+    lm.m.wr(SPRITE, 1, 4)
+    lm.m.wr(SPRITE + 16, 2, N)
+    lm.m.wr(OB + 4 * N, 4, 0x13579BDF)
+    lm.run('pickupRegisterObject', (MODEL, 410))
+    lm.run('pickupRegisterObject', (SPRITE, 411))
+    runs += 2
+    if lm.m.rd(OB + 4 * (N - 1), 4) != MODEL or lm.m.rd(OB + 4 * N, 4) != 0x13579BDF:
+        bad.append('pickupRegisterObject: slot %d = %08X, slot %d = %08X' % (
+            N - 1, lm.m.rd(OB + 4 * (N - 1), 4), N, lm.m.rd(OB + 4 * N, 4)))
+    for node, kind in ((MODEL, 'model'), (SPRITE, 'sprite')):
+        lm.m.wr(OB + 4 * (N - 1), 4, node)
+        del seen[:]
+        lm.run('pickupSetVisible', (410, N - 1, 1))
+        runs += 1
+        if seen != [(kind, node, 1)]:
+            bad.append('pickupSetVisible(410, %d, 1) on a %s: %s' % (N - 1, kind, seen))
+
+    if 'portBalancePickupSlot' in img.sizes and 'portBalanceLive' in syms:
+        # a made-up level model: root +284 = a kind-12 group of N pickup models (kind 1, id 401, index +22)
+        ROOT_, GRP_, KIDS = 0x80A74000, 0x80A74200, 0x80A75000
+        lm2 = LinkMips(img, dict(stubs, csGetRoot=lambda m: ROOT_))
+        lm2.m.wr(ROOT_ + 284, 4, GRP_)
+        lm2.m.wr(GRP_, 1, 12)
+        lm2.m.wr(GRP_ + 6, 2, N)
+        for i in range(N):
+            nd = KIDS + 32 * i
+            lm2.m.wr(GRP_ + 8 + 4 * i, 4, nd)
+            lm2.m.wr(nd, 1, 1)
+            lm2.m.wr(nd + 2, 2, 401)
+            lm2.m.wr(nd + 20, 1, 0 if i in (3, N - 2) else 1)    # hidden: taken
+            lm2.m.wr(nd + 22, 2, i)
+            lm2.m.wr(OB + 4 * i, 4, nd)
+            lm2.m.wr(SL + 16 * i, 2, 401)
+            lm2.m.wr(SL + 16 * i + 2, 2, 0 if i in (3, N - 2) else 1)
+        lm2.m.wr(CNT, 4, N)
+        hdr = (ROOT / 'include/semantic/port_balance.h').read_text(encoding='utf-8')
+        m_ = re.search(r'#define TM2_BAL_PICKUP_DRAW\s+(0x[0-9A-Fa-f]+|\d+)', hdr)
+        bit = int(m_.group(1), 0) if m_ else 1 << 23
+        for live, r, want in ((bit, 0, 3), (bit, 1, N - 2), (bit, 7, N - 2), (0, 1000, 1000 % N)):
+            lm2.m.wr(A('portBalanceLive'), 4, live)
+            got = s32(lm2.run('portBalancePickupSlot', (r,)))
+            runs += 1
+            if got != want:
+                bad.append('portBalancePickupSlot(%d), live %X = %d (want %d)' % (r, live, got, want))
+    good = not bad
+    print('37. request 144: %d pickup slots (%d runs): the tables in port memory, the retail ones unreached, '
+          'register / reset / object / visible at the last slot, the balance draw past 64 -> %s' % (
+              N, runs, 'ok' if good else 'FAIL'))
+    for b in bad[:12]:
+        print('     ' + b)
+    return good
+
+
 def check(out, names, e0, defined=True, expect=False, limits=None):
     link = Link(out)
     rows, kinds = load_functions(out)
@@ -6561,6 +6714,7 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     surfaces = 'TM2_PORT_SURFACES' in names or not defined
     movers = 'TM2_PORT_MOVERS' in names or not defined
     big_arena = 'TM2_PORT_BIG_ARENA' in names or not defined
+    many_pickups = 'TM2_PORT_MANY_PICKUPS' in names or not defined
 
     def port_fns(label, fns, rand_reach=True, allowed_rand=()):
         missing = sorted(n for n in fns if kinds.get(n) != 'port')
@@ -7187,6 +7341,8 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     if big_arena:
         ok = port_fns('36. big arenas', ('portDist2', 'portDist3', 'portVecNormal', 'portSumBelow3')) and ok
         ok = check_big_arena(out, callers) and ok          # 36. request 143
+    if many_pickups:
+        ok = check_many_pickups(out, rows, relocs, limits) and ok   # 37. request 144
 
     bad = []
     for name, size in STORAGE.items():
@@ -7243,7 +7399,8 @@ def main():
     relevant = names & (OUR_DEFINES | RENDER_DEFINES | {'TM2_PORT_DARK_TOOTH', 'TM2_PORT_DT_PLAYER',
                                                         'TM2_PORT_DT_SWOOP', 'TM2_PORT_TEAM_LOCKS',
                                                         'TM2_PORT_HUMAN_WRECK', 'TM2_PORT_SURFACES',
-                                                        'TM2_PORT_MOVERS', 'TM2_PORT_BIG_ARENA'})
+                                                        'TM2_PORT_MOVERS', 'TM2_PORT_BIG_ARENA',
+                                                        'TM2_PORT_MANY_PICKUPS'})
     if not relevant and not a.negative_control:
         print('requests 42 / 46 / 47: no TM2_PORT_DARK_TOOTH / _DT_PLAYER / _VISUAL / _CAR_NUMBERS / _FAR_LOD / '
               '_FAR_DISTANCE / _RENDER_SLOTS in %s: nothing to check' % a.out)

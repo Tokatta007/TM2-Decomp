@@ -1704,7 +1704,8 @@ def check_specials(out, defined=True, dark_tooth=False, dark_tooth_defined=None,
     retail_path |= {'portCarSpecialAsReset'} if special_as else set()
     port_fns = SPECIALS_PORT | (DARK_TOOTH_PORT if dark_tooth_defined else set())
     for name, (va, size) in state.items():
-        c0, c1 = amap.r2c(va), amap.r2c(va + size)
+        c0, c1 = amap.r2c(va), amap.r2c(va + size - 1)   # the last byte: the one past may be a moved table
+        c1 = None if c1 is None else c1 + 1
         if c0 is None or c1 is None or c1 - c0 != size:
             sys.exit('check_car_groups: %s (retail %08X +0x%X) does not map linearly into the link' % (name, va, size))
         ranges.append((c0, c1, name))
@@ -2466,7 +2467,8 @@ def check_tables(out):
     amap = AddrMap.read(out / 'addrmap.tsv')
     ranges = []
     for name, (va, size) in TABLES.items():
-        c0, c1 = amap.r2c(va), amap.r2c(va + size)
+        c0, c1 = amap.r2c(va), amap.r2c(va + size - 1)   # the last byte: the one past may be a moved table
+        c1 = None if c1 is None else c1 + 1
         if c0 is None or c1 is None or c1 - c0 != size:
             sys.exit('check_car_groups: %s (retail %08X +0x%X) does not map linearly into the link' % (name, va, size))
         ranges.append((c0, c1, name))
