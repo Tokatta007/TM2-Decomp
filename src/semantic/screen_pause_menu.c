@@ -356,6 +356,10 @@ extern u8 worldSectionHasDrop[];
 extern void worldWarpStart(s32 idx, void *car, u8 human);
 extern s32 GsGetWorkBase_0(void);
 extern void mathMulTransVec(void *, s32 *, s32 *);
+#include "semantic/route_nodes.h"   /* request 147: TM2_ROUTE_HOOKED, portRouteNext, portRouteLink */
+#ifdef TM2_ROUTE_NODES_RAISED
+extern s32 carNearestRoutePoint(void *car, u8 human);
+#endif
 
 /* @800F7D54: AI route target: from the AI's current route and the route of the car it
  * follows, choose the next route node (following link nodes / shortcut transitions) and
@@ -385,6 +389,24 @@ s32 __attribute__((section(".text_800F7D54"))) aiFollowRouteTarget(struct TM2AIR
         st = &AI(tgt)->stats;
     }
     route = aiRouteNodes[DRV(ai)->node].route;
+#ifdef TM2_ROUTE_NODES_RAISED
+    if (TM2_ROUTE_HOOKED()) {
+        /* request 147 (ROUTE_NODES.md): past 140 points the port's way in place of the three [35][35] tables: the
+           link target by the two sections (table 2), the next node from the car's node to the target's (table 0;
+           a human's nearest node of its section, an AI's own node), and that node's section to follow (table 1). */
+        n = th ? carNearestRoutePoint(tgt, 1) : DRV(tgt)->node;
+        if (DRV(ai)->link_pending && DRV(ai)->link_node > 0 && DRV(ai)->link_node == portRouteLink(route, troute)) {
+            next = DRV(ai)->link_node;
+            isLink = 1;
+            follow = aiRouteNodes[next].route;
+        } else {
+            if (DRV(ai)->link_pending && DRV(ai)->link_node > 0)
+                DRV(ai)->link_pending = 0;
+            next = portRouteNext(DRV(ai)->node, n, &follow);
+            isLink = 0;
+        }
+    } else
+#endif
     if (DRV(ai)->link_pending && DRV(ai)->link_node > 0) {
         next = DRV(ai)->link_node;
         if (next != (s8)aiRouteTransitionTables[2][route][troute]) {

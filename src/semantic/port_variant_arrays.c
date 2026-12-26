@@ -42,6 +42,7 @@
 #include "semantic/big_arena.h"   /* request 143: portDist2 / portDist3 / portVecNormal */
 #include "semantic/pickups.h"   /* request 144: TM2_MAX_PICKUPS */
 #include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
+#include "semantic/route_nodes.h"   /* request 147: TM2_MAX_ROUTE_NODES, the way hooks */
 #include "semantic/big_level.h"   /* request 145: portLevelDmdArea, portLevelLoad */
 #include "semantic/port_rollback.h"
 #include "semantic/port_far_lod.h"    /* request 98: struct TM2PortFarLodBudget */
@@ -1568,6 +1569,22 @@ unsigned char *pickupObjects[TM2_MAX_PICKUPS] PORT_BSS = {0};
 unsigned char targetPool[TM2_MAX_TARGETS * 20] __attribute__((aligned(4))) PORT_BSS = {0};
 unsigned int objRegTargetObjects[TM2_MAX_TARGETS] PORT_BSS = {0};
 #endif
+/* Route nodes (aiRouteNodes 801B1DE8, 24 bytes): x, y, z, the successors next[0..count-1], the route section (request
+ * 85's view; the PTS keeps next[4] and lane[4] in next[4..5]). */
+struct PortRouteNode {
+    int x, y;
+    short z, next[6];
+    signed char count, route;
+};
+extern struct PortRouteNode aiRouteNodes[];
+/* Request 147 (TM2_PORT_ROUTE_NODES, route_nodes.h, docs/ROUTE_NODES.md): the route points, TM2_MAX_ROUTE_NODES of
+ * them (tsv group routenodes+), and the port's way tables that portRouteNext / portRouteLink read past 140 points. */
+#if TM2_MAX_ROUTE_NODES > TM2_RETAIL_ROUTE_NODES
+struct PortRouteNode aiRouteNodes[TM2_MAX_ROUTE_NODES] PORT_BSS = {{0}};
+int portRouteTableNodes PORT_BSS = 0;
+short portRouteLinkTargets[TM2_ROUTE_SECTIONS * TM2_ROUTE_SECTIONS] PORT_BSS = {0};
+unsigned char portRouteNextSlot[TM2_MAX_ROUTE_NODES * TM2_MAX_ROUTE_NODES] PORT_BSS = {0};
+#endif
 
 /* The five pair tables ([slot][slot], carPairsUpdate): the row stride is the slot limit. */
 int carPairVectors[TM2_MAX_CAR_SLOTS * TM2_MAX_CAR_SLOTS][3] PORT_BSS = {{0}};
@@ -2203,12 +2220,6 @@ void PORT_TEXT portCarPartsSpin(int key, int amount)
 /* The start list (startNodeList 801B2B28, ai_start_nodes.c): route node ids s16[15], then taken
  * flags u8[15] at +0x1E. Route nodes (aiRouteNodes 801B1DE8): 24 bytes, x and y first. */
 extern unsigned char startNodeList[];
-struct PortRouteNode {
-    int x, y;
-    short z, next[6];
-    signed char count, route;
-};
-extern struct PortRouteNode aiRouteNodes[];
 extern int humanCarTotal, aiCarTotal;
 extern int rand(void);
 #define START_ID(i) (((short *)startNodeList)[i])
@@ -11656,14 +11667,21 @@ struct PortBalRouteNode {
 };
 typedef char portBalRouteNodeSize[sizeof(struct PortBalRouteNode) == 24 ? 1 : -1];
 extern int aiRouteNodeCount;
-#ifndef TM2_PORT_CARS
-extern int aiRouteNodes[];      /* (with TM2_PORT_CARS: struct PortRouteNode, request 85's view) */
-#endif
 #define BAL_ROUTE ((struct PortBalRouteNode *)aiRouteNodes)
+/* request 147: with more route points the graph walks them all (16-bit indices); else retail's 140 (bytes) */
+#if TM2_MAX_ROUTE_NODES > TM2_BAL_ROUTE_NODES
+#define BAL_ROUTE_CAP TM2_MAX_ROUTE_NODES
+typedef short balRouteIndex;
+#define BAL_ROUTE_NONE (-1)
+#else
+#define BAL_ROUTE_CAP TM2_BAL_ROUTE_NODES
+typedef unsigned char balRouteIndex;
+#define BAL_ROUTE_NONE 0xFF
+#endif
 
 static int PORT_TEXT balRouteCount(void)
 {
-    return aiRouteNodeCount < 0 ? 0 : aiRouteNodeCount > TM2_BAL_ROUTE_NODES ? TM2_BAL_ROUTE_NODES : aiRouteNodeCount;
+    return aiRouteNodeCount < 0 ? 0 : aiRouteNodeCount > BAL_ROUTE_CAP ? BAL_ROUTE_CAP : aiRouteNodeCount;
 }
 
 /* |dx| + |dy| + |dz| from pos to node i (carNearestRoutePoint's measure) */
@@ -11705,7 +11723,7 @@ static int PORT_TEXT balRouteNearest(int *pos, int sec)
  * Returns the successor of `from` on the way, `from` itself when it is the goal, -1 when `from` is no node. */
 static int PORT_TEXT balRouteWay(int from, int *pos, int sec, int *blocked)
 {
-    unsigned char prev[TM2_BAL_ROUTE_NODES], queue[TM2_BAL_ROUTE_NODES];
+    balRouteIndex prev[BAL_ROUTE_CAP], queue[BAL_ROUTE_CAP];
     int n, i, k, m, head, tail, goal, best, d;
     struct PortBalRouteNode *r;
 
@@ -11714,26 +11732,26 @@ static int PORT_TEXT balRouteWay(int from, int *pos, int sec, int *blocked)
     if (from < 0 || from >= n)
         return -1;
     for (i = 0; i < n; i++)
-        prev[i] = 0xFF;
-    prev[from] = (unsigned char)from;
-    queue[0] = (unsigned char)from;
+        prev[i] = BAL_ROUTE_NONE;
+    prev[from] = (balRouteIndex)from;
+    queue[0] = (balRouteIndex)from;
     head = 0;
     tail = 1;
     while (head < tail) {
         r = &BAL_ROUTE[queue[head++]];
         for (k = 0; k < r->count && k < 4; k++) {
             m = r->next[k];
-            if (m >= 0 && m < n && prev[m] == 0xFF) {
+            if (m >= 0 && m < n && prev[m] == BAL_ROUTE_NONE) {
                 prev[m] = queue[head - 1];
-                queue[tail++] = (unsigned char)m;
+                queue[tail++] = (balRouteIndex)m;
             }
         }
     }
     goal = balRouteNearest(pos, sec);
-    if (prev[goal] == 0xFF) {
+    if (prev[goal] == BAL_ROUTE_NONE) {
         best = 0x7FFFFFFF;
         for (i = 0; i < n; i++)
-            if (prev[i] != 0xFF && (d = balRouteGap(pos, i)) < best) {
+            if (prev[i] != BAL_ROUTE_NONE && (d = balRouteGap(pos, i)) < best) {
                 best = d;
                 goal = i;
             }
@@ -11763,6 +11781,10 @@ int PORT_TEXT portBalanceRouteNext(int node, int carsec, int next, int route, in
 
     if (!BAL(TM2_BAL_AI_ROUTE))
         return -2;
+#ifdef TM2_ROUTE_NODES_RAISED
+    if (TM2_ROUTE_HOOKED())     /* request 147: past 140 points portRouteNext gave the way */
+        return -2;
+#endif
     if (!(next >= aiRouteNodeCount || (troute == route && carsec != route)))
         return -2;
     w = balRouteWay(node, tpos, troute, &blocked);
@@ -16208,5 +16230,88 @@ int PORT_TEXT portLevelLoad(char *name)
     return 0;
 }
 #endif /* TM2_BIG_LEVEL */
+
+#ifdef TM2_ROUTE_NODES_RAISED
+#ifndef PORT_TEXT
+#define PORT_TEXT __attribute__((section(".port_text")))
+#endif
+/* ---- request 147 (TM2_PORT_ROUTE_NODES, docs/ROUTE_NODES.md): the way past 140 route points ---- */
+/* aiFollowRouteTarget and aiMovementUpdate / aiTryRouteToTarget call these only while aiRouteNodeCount > 140
+ * (TM2_ROUTE_HOOKED). Both read only; no rand(); the same on every machine for the same nodes and tables. */
+static int PORT_TEXT portRouteCount(void)
+{
+    return aiRouteNodeCount < 0 ? 0 : aiRouteNodeCount > TM2_MAX_ROUTE_NODES ? TM2_MAX_ROUTE_NODES : aiRouteNodeCount;
+}
+
+/* The first hop from `from` toward `to` over the successor lists, breadth first, the lower slot first: -1 when `to`
+ * cannot be reached. */
+static int PORT_TEXT portRouteWalk(int from, int to, int n)
+{
+    short prev[TM2_MAX_ROUTE_NODES], queue[TM2_MAX_ROUTE_NODES];
+    int i, k, m, c, head, tail, at;
+    struct PortRouteNode *r;
+
+    for (i = 0; i < n; i++)
+        prev[i] = -1;
+    prev[from] = (short)from;
+    queue[0] = (short)from;
+    head = 0;
+    tail = 1;
+    while (head < tail && prev[to] < 0) {
+        at = queue[head++];
+        r = &aiRouteNodes[at];
+        c = r->count < 6 ? r->count : 6;
+        for (k = 0; k < c; k++) {
+            m = r->next[k];
+            if (m >= 0 && m < n && prev[m] < 0) {
+                prev[m] = (short)at;
+                queue[tail++] = (short)m;
+            }
+        }
+    }
+    if (prev[to] < 0)
+        return -1;
+    for (m = to; prev[m] != from; m = prev[m])
+        ;
+    return m;
+}
+
+/* The next node from `from_node` to `to_node` (-1: none, or the two are the same); *follow = its section (-1 with
+ * none). portRouteNextSlot[from * N + to] is the slot of from's successor list (0..5, 0xFF none) when the port built
+ * the table for this node count (portRouteTableNodes == aiRouteNodeCount), else the breadth-first walk. */
+int PORT_TEXT portRouteNext(int from_node, int to_node, int *follow)
+{
+    int n = portRouteCount(), k, m;
+    struct PortRouteNode *r;
+
+    *follow = -1;
+    if (from_node < 0 || from_node >= n || to_node < 0 || to_node >= n || from_node == to_node)
+        return -1;
+    r = &aiRouteNodes[from_node];
+    if (portRouteTableNodes == aiRouteNodeCount) {
+        k = portRouteNextSlot[from_node * TM2_MAX_ROUTE_NODES + to_node];
+        if (k >= r->count || k >= 6)
+            return -1;
+        m = r->next[k];
+    } else
+        m = portRouteWalk(from_node, to_node, n);
+    if (m < 0 || m >= n)
+        return -1;
+    *follow = aiRouteNodes[m].route;
+    return m;
+}
+
+/* The link target node from section `from_section` toward `to_section` (retail's table 2): the port's
+ * portRouteLinkTargets[from * 35 + to]; 0 (none) for a section out of the table or a node past the count. */
+int PORT_TEXT portRouteLink(int from_section, int to_section)
+{
+    int m;
+
+    if ((unsigned int)from_section >= TM2_ROUTE_SECTIONS || (unsigned int)to_section >= TM2_ROUTE_SECTIONS)
+        return 0;
+    m = portRouteLinkTargets[from_section * TM2_ROUTE_SECTIONS + to_section];
+    return m > 0 && m < portRouteCount() ? m : 0;
+}
+#endif /* TM2_ROUTE_NODES_RAISED */
 
 #endif /* TM2_PORT_VARIANT */

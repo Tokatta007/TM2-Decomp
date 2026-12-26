@@ -270,6 +270,10 @@ TM2_PORT_MANY_TARGETS (check 39, request 146, docs/MANY_TARGETS.md): targetPool 
 with room for TM2_MAX_TARGETS (N) records, the retail tables unreached; in LinkMips targetPoolReset, targetRegister,
 objRegistryAdd, objRegistriesReset, targetDamage and projectileHitTest work up to slot N - 1 and refuse slot N; the
 area damage, the special weapons, Mr. Slam's swing and the tornado compare with N.
+TM2_PORT_ROUTE_NODES (check 40, request 147, docs/ROUTE_NODES.md): aiRouteNodes (N records) and the port's way tables
+in port memory, the retail block unreached; in LinkMips on a made-up graph of N nodes portRouteNext by the table and
+by its breadth-first walk (against a model), portRouteLink, and aiFollowRouteTarget's hooks past 140 points (none at
+140); aiMovementUpdate and aiTryRouteToTarget call portRouteLink.
 
 --negative-control on a build without the defines runs checks 1-3, 5, 6, 7, 8, 9, 10, 11, 12 and 13 as if they were
 there (they must fail).
@@ -6840,6 +6844,189 @@ def check_many_targets(out, rows, relocs, limits, link, sizes):
     return good
 
 
+ROUTE_RETAIL = ((0x801B1DE8, 140 * 24),)   # aiRouteNodes, retail
+
+
+def check_route_nodes(out, rows, relocs, limits, link, sizes):
+    """Request 147 (TM2_PORT_ROUTE_NODES, docs/ROUTE_NODES.md): aiRouteNodes in port memory with room for
+    TM2_MAX_ROUTE_NODES (N) records, no relocation of the link reaching the retail block, the port's tables
+    (portRouteNextSlot N x N, portRouteLinkTargets 35 x 35) in port memory. In LinkMips on a made-up graph of N nodes:
+    portRouteNext by the port's table (the slot's successor and its section; 0xFF and a slot past the count give -1)
+    and, with the table not built for the count, by a breadth-first walk that agrees with a model on every sampled
+    pair (unreachable ones -1); portRouteLink (the table, 0 past the sections or the count); aiFollowRouteTarget past
+    140 points heads for portRouteNext's node and takes the link target from portRouteLink, and at 140 calls neither;
+    aiMovementUpdate and aiTryRouteToTarget call portRouteLink."""
+    import bisect
+    import random
+    from collections import deque
+    from check_rollback import Image
+    img = Image(out)
+    syms = img.link.symbols
+    N = (limits or {}).get('routenodes', 140)
+    if N <= 140:
+        print('40. request 147: route points at retail\'s 140 in this link -> ok')
+        return True
+    need = ('aiRouteNodes', 'aiRouteNodeCount', 'portRouteNextSlot', 'portRouteTableNodes', 'portRouteLinkTargets',
+            'portRouteNext', 'portRouteLink', 'aiFollowRouteTarget', 'aiMovementUpdate', 'aiTryRouteToTarget',
+            'aiGetTargetCar')
+    miss = [n for n in need if n not in syms and n not in img.sizes]
+    if miss:
+        print('40. request 147 route nodes -> FAIL: %s not in the link' % ', '.join(miss))
+        return False
+    A = lambda n: syms[n]['address'] if n in syms else img.sizes[n][0]
+    addrs = sorted({v['address'] for v in syms.values()})
+    bad, runs = [], 0
+
+    def room(name):
+        a = A(name)
+        nxt = next((x for x in addrs if x > a), None)
+        return (nxt - a) if nxt is not None else 1 << 30
+    for name, size in (('aiRouteNodes', 24 * N), ('portRouteNextSlot', N * N), ('portRouteLinkTargets', 2450)):
+        if A(name) < 0x80200000 or room(name) < size:
+            bad.append('%s at %08X with %d bytes (want port memory, %d)' % (name, A(name), room(name), size))
+    starts = sorted(r[0] for r in rows)
+    fn_at = {r[0]: r[2] for r in rows}
+
+    def owner(a):
+        k = bisect.bisect_right(starts, a) - 1
+        return fn_at[starts[k]] if k >= 0 else '?'
+    am = AddrMap.read(out / 'addrmap.tsv')
+    for va, size in ROUTE_RETAIL:
+        old = next((r[2] + va - r[0] for r in am.rows if r[0] <= va < r[1] and r[1] - r[0] == r[3] - r[2]), None)
+        if old is None:
+            continue
+        reach = {owner(p_c) for p_c, rtype, v_c, item, sym in relocs if old <= v_c < old + size}
+        if reach:
+            bad.append('the retail block at %08X is still reached from %s' % (va, ' '.join(sorted(reach))))
+
+    # a made-up graph: N nodes, 1..4 successors each (seeded), the last 9 nodes cut off (no way in)
+    R = random.Random(147)
+    RN, CNT = A('aiRouteNodes'), A('aiRouteNodeCount')
+    succ = []
+    for i in range(N):
+        c = R.randint(1, 4)
+        if i >= N - 9:
+            nx = [N - 9 + (i - (N - 9) + 1) % 9]
+        else:
+            nx = [R.randrange(N - 9) for _ in range(c)]
+        succ.append(nx)
+    seen, stubs = [], {}
+    stubs['aiGetTargetCar'] = lambda m: (m.wr(m.r[5], 1, 0), 0x80AA0000)[1]
+    lm = LinkMips(img, stubs)
+
+    def put_graph(m):
+        for i in range(N):
+            b = RN + 24 * i
+            m.wr(b, 4, 100 * i)
+            m.wr(b + 4, 4, (7 * i) & 0xFFFFFFFF)
+            m.wr(b + 8, 2, 3)
+            for k in range(6):
+                m.wr(b + 10 + 2 * k, 2, succ[i][k] if k < len(succ[i]) else 0)
+            m.wr(b + 22, 1, len(succ[i]))
+            m.wr(b + 23, 1, i % 35)
+        m.wr(CNT, 4, N)
+    put_graph(lm.m)
+
+    def model(f, t):
+        if f == t:
+            return -1
+        prev = {f: f}
+        q = deque([f])
+        while q and t not in prev:
+            a = q.popleft()
+            for x in succ[a]:
+                if x not in prev:
+                    prev[x] = a
+                    q.append(x)
+        if t not in prev:
+            return -1
+        x = t
+        while prev[x] != f:
+            x = prev[x]
+        return x
+    FOL = 0x80A9F000
+    TB, TN, LT = A('portRouteNextSlot'), A('portRouteTableNodes'), A('portRouteLinkTargets')
+
+    def nxt(f, t):
+        r = s32(lm.run('portRouteNext', (f, t, FOL)))
+        return r, s32(lm.m.rd(FOL, 4))
+    # the walk (table not built for this count)
+    lm.m.wr(TN, 4, 0)
+    pairs = [(R.randrange(N), R.randrange(N)) for _ in range(150)] + [(0, N - 1), (N - 1, 0), (N - 9, N - 2), (5, 5),
+                                                                       (-1, 3), (3, N), (N, 3)]
+    wrong = []
+    for f, t in pairs:
+        got, fol = nxt(f, t)
+        runs += 1
+        want = model(f, t) if 0 <= f < N and 0 <= t < N else -1
+        if got != want or fol != (want % 35 if want >= 0 else -1):
+            wrong.append((f, t, got, want, fol))
+    if wrong:
+        bad.append('portRouteNext walk: %d of %d pairs wrong, e.g. %s' % (len(wrong), len(pairs), wrong[:4]))
+    # the port's table
+    lm.m.wr(TN, 4, N)
+    for f, t, k in ((3, 10, 0), (N - 1, 4, 0), (7, N - 1, len(succ[7]) - 1)):
+        lm.m.wr(TB + f * N + t, 1, k)
+    lm.m.wr(TB + 8 * N + 9, 1, 0xFF)
+    lm.m.wr(TB + 11 * N + 12, 1, len(succ[11]))
+    for f, t, want in ((3, 10, succ[3][0]), (N - 1, 4, succ[N - 1][0]), (7, N - 1, succ[7][-1]), (8, 9, -1),
+                       (11, 12, -1)):
+        got, fol = nxt(f, t)
+        runs += 1
+        if got != want or fol != (want % 35 if want >= 0 else -1):
+            bad.append('portRouteNext table (%d, %d) = %d, follow %d (want %d)' % (f, t, got, fol, want))
+    # portRouteLink
+    lm.m.wr(LT + 2 * (4 * 35 + 30), 2, N - 1)
+    lm.m.wr(LT + 2 * (6 * 35 + 2), 2, N)
+    for a, b, want in ((4, 30, N - 1), (6, 2, 0), (35, 0, 0), (0, 35, 0), (-1, 4, 0), (1, 1, 0)):
+        got = s32(lm.run('portRouteLink', (a, b)))
+        runs += 1
+        if got != want:
+            bad.append('portRouteLink(%d, %d) = %d (want %d)' % (a, b, got, want))
+    # aiFollowRouteTarget: the car (0x80A90000) at node 3, the target (an AI) at node 10 of another section
+    AIR, TGT, OUT = 0x80A90000, 0x80AA0000, 0x80A9F100
+    calls = []
+    spy = dict(stubs, portRouteNext=lambda m: (calls.append(('next', m.r[4], m.r[5])), m.wr(m.r[6], 4, 21), 77)[2],
+               portRouteLink=lambda m: (calls.append(('link', m.r[4], m.r[5])), 0)[1])
+    for count, want_calls in ((N, True), (140, False)):
+        lm2 = LinkMips(img, spy)
+        put_graph(lm2.m)
+        lm2.m.wr(CNT, 4, count)
+        for base in (AIR, TGT):
+            for k in range(0, 0x900, 4):
+                lm2.m.wr(base + k, 4, 0)
+        lm2.m.wr(AIR + 0x464, 2, 3)
+        lm2.m.wr(AIR + 0x46A, 2, 3)
+        lm2.m.wr(TGT + 0x464, 2, 10)
+        lm2.m.wr(TGT + 0x46A, 2, 10)
+        lm2.m.wr(TGT + 0x73C + 8, 4, 55)
+        lm2.m.wr(AIR + 0x30, 4, 0x10)
+        lm2.m.wr(AIR + 0x455, 1, 1)      # a link pending to node 5, which portRouteLink (0) does not confirm
+        lm2.m.wr(AIR + 0x468, 2, 5)
+        del calls[:]
+        lm2.run('aiFollowRouteTarget', (AIR, OUT))
+        runs += 1
+        if want_calls:
+            o = [s32(lm2.m.rd(OUT + 4 * i, 4)) for i in range(3)]
+            if ('next', 3, 10) not in calls or ('link', 3, 10) not in calls or o != [7700, 7 * 77, 55]:
+                bad.append('aiFollowRouteTarget past 140: calls %s, out %s (want node 77 at 7700, 539, 55)' % (
+                    calls, o))
+        elif calls:
+            bad.append('aiFollowRouteTarget at 140 calls %s' % calls)
+    for fn in ('aiMovementUpdate', 'aiTryRouteToTarget'):
+        start, size = sizes[fn]
+        jal = 0x0C000000 | ((A('portRouteLink') >> 2) & 0x3FFFFFF)
+        if not any(link.word(a) == jal for a in range(start, start + size, 4)):
+            bad.append('%s does not call portRouteLink' % fn)
+    good = not bad
+    print('40. request 147: %d route points (%d runs): the nodes and the way tables in port memory, the retail block '
+          'unreached, portRouteNext (table and walk) / portRouteLink, aiFollowRouteTarget\'s hooks past 140 -> %s' % (
+              N, runs, 'ok' if good else 'FAIL'))
+    for b in bad[:12]:
+        print('     ' + b)
+    return good
+
+
 BIG_LEVEL_FILES = ('FREEWAY', 'DISH', 'PARIS', 'PARIS2', 'ISLANDS', 'ROOF', 'ROOF2', 'GLACIER', 'GLACIER2', 'DEN', 'HKONG',
                    'SWAMP', 'BURB', 'SROOF')
 
@@ -7025,6 +7212,7 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     many_pickups = 'TM2_PORT_MANY_PICKUPS' in names or not defined
     big_level = 'TM2_PORT_BIG_LEVEL' in names or not defined
     many_targets = 'TM2_PORT_MANY_TARGETS' in names or not defined
+    route_nodes = 'TM2_PORT_ROUTE_NODES' in names or not defined
 
     def port_fns(label, fns, rand_reach=True, allowed_rand=()):
         missing = sorted(n for n in fns if kinds.get(n) != 'port')
@@ -7657,6 +7845,8 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
         ok = check_big_level(out, limits) and ok          # 38. request 145
     if many_targets:
         ok = check_many_targets(out, rows, relocs, limits, link, sizes) and ok   # 39. request 146
+    if route_nodes:
+        ok = check_route_nodes(out, rows, relocs, limits, link, sizes) and ok    # 40. request 147
 
     bad = []
     for name, size in STORAGE.items():
@@ -7715,7 +7905,7 @@ def main():
                                                         'TM2_PORT_HUMAN_WRECK', 'TM2_PORT_SURFACES',
                                                         'TM2_PORT_MOVERS', 'TM2_PORT_BIG_ARENA',
                                                         'TM2_PORT_MANY_PICKUPS', 'TM2_PORT_BIG_LEVEL',
-                                                        'TM2_PORT_MANY_TARGETS'})
+                                                        'TM2_PORT_MANY_TARGETS', 'TM2_PORT_ROUTE_NODES'})
     if not relevant and not a.negative_control:
         print('requests 42 / 46 / 47: no TM2_PORT_DARK_TOOTH / _DT_PLAYER / _VISUAL / _CAR_NUMBERS / _FAR_LOD / '
               '_FAR_DISTANCE / _RENDER_SLOTS in %s: nothing to check' % a.out)

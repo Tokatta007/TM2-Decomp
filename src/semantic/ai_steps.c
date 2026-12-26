@@ -448,6 +448,7 @@ void __attribute__((section(".text_800E8DFC"))) aiUpdateStuck(TM2AI *ai)
 typedef struct { s32 x, y; s16 z; u8 pad[0x0D]; s8 route; } TM2AIRouteInfo;
 extern TM2AIRouteInfo aiRouteNodes[];
 extern u8 aiRouteLinkTargetTable[][35];
+#include "semantic/route_nodes.h"   /* request 147: TM2_ROUTE_LINK */
 
 extern void aiClearControls(struct TM2CarInput *ctl);
 extern void mathBoundAngle(s32 *);
@@ -535,7 +536,8 @@ void __attribute__((section(".text_800E8F38"))) aiMovementUpdate(TM2AI *ai)
                 x = HREC(tgt)->state.x2C.route;
             else
                 x = DRV(tgt)->route;
-            if (ai->f468 != (s8)aiRouteLinkTargetTable[aiRouteNodes[ai->f464].route][x] && !ai->f460)
+            if (ai->f468 != TM2_ROUTE_LINK((s8)aiRouteLinkTargetTable[aiRouteNodes[ai->f464].route][x],
+                                            aiRouteNodes[ai->f464].route, x) && !ai->f460)
                 ai->f455 = 0;
         }
         if (ai->f448) {
@@ -695,7 +697,7 @@ void __attribute__((section(".text_800E97B0"))) aiTryRouteToTarget(TM2AI *ai)
     lim = 16800;
     if (node == tn)
         lim = aiRouteFollowRanges[tn] * 64;
-    next = (s8)aiRouteLinkTargetTable[node][tn];
+    next = TM2_ROUTE_LINK((s8)aiRouteLinkTargetTable[node][tn], node, tn);   /* request 147: the port's past 140 */
     if (tst->fBC < tm->speed && ai->away > ai->f520)
         lim /= 3;
     if (ai->dist < lim && next) {
