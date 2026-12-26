@@ -6,7 +6,7 @@
 # radarblips = TM2_MAX_RADAR_BLIPS; an entry that is larger than retail's gets layout relayout). group: humans (TM2_MAX_HUMANS), humans>4 (TM2_MAX_HUMANS
 # when above 4, else not moved: NAME>K), views, huds, viewmodes (TM2_MAX_VIEW_MODES);
 # ai (TM2_MAX_AI_CARS), slots (TM2_MAX_CAR_SLOTS), slotpairs (its square), groups (TM2_MAX_LOADED_CARS + 1), projectiles (TM2_MAX_PROJECTILES), coordsys
-# (TM2_MAX_COORD_SYSTEMS), soundinsts (TM2_MAX_SOUND_INSTANCES), sndreqs (TM2_MAX_SOUND_REQUESTS), spuvoices (TM2_SPU_VOICES, spu_voices.h), renderslots (TM2_MAX_RENDER_SLOTS, render_slots.h), surfaces (TM2_MAX_SURFACES, world_surfaces.h), pickups (TM2_MAX_PICKUPS, pickups.h); ai-9 = TM2_MAX_AI_CARS - 9; humans-2 = TM2_MAX_HUMANS - 2; one = a fixed-size block of entry_bytes, one entry whatever the limits (retail_va '-',
+# (TM2_MAX_COORD_SYSTEMS), soundinsts (TM2_MAX_SOUND_INSTANCES), sndreqs (TM2_MAX_SOUND_REQUESTS), spuvoices (TM2_SPU_VOICES, spu_voices.h), renderslots (TM2_MAX_RENDER_SLOTS, render_slots.h), surfaces (TM2_MAX_SURFACES, world_surfaces.h), pickups (TM2_MAX_PICKUPS, pickups.h), levelarea (TM2_PORT_LEVEL_DMD_AREA_BYTES, big_level.h; 0 in retail); ai-9 = TM2_MAX_AI_CARS - 9; humans-2 = TM2_MAX_HUMANS - 2; one = a fixed-size block of entry_bytes, one entry whatever the limits (retail_va '-',
 # layout new, retail_entries 0; e.g. the PC port's settings block, request 27); one:NAME+ = such a block only while the limit NAME
 # is raised (else not defined). Any unit the variant compiles may define
 # a listed array in .port_data/.port_bss (port_variant_arrays.c, a game unit, a --port-unit; SOURCE_BUILD.md "Port code").
@@ -219,5 +219,10 @@ portBalancePCShieldLive	-	4	0	one	bss	new	-	this round's shield frames, from por
 portHumanWreckLive	-	4	0	humans	bss	new	-	per human, 1 = its wreck lives a computer car's wreck's life (burning, the small blast, blown apart 22 s after the death); written by the C (request 126; used only with TM2_PORT_HUMAN_WRECK)
 portMovers	-	640	0	one	bss	new	-	the 16 path movers of a mod arena (movers.h struct TM2PortMover, 40 bytes each: pos, heading, move, turn, obj, damage, on, regen), written by the port every step; read by the riding accessors, car_tick's ride regen and carContactResolve (request 141, MOVERS.md; used only with TM2_PORT_MOVERS)
 portMoverCount	-	4	0	one	bss	new	-	how many of portMovers are live, 0..16 (0 = none: retail); with Hong Kong's level 8 ignored (request 141; used only with TM2_PORT_MOVERS)
+portLevelOptions	-	4	0	one:levelarea+	bss	new	-	the level load's switches, set by the port before a load, 0 = retail: bit 0 the level DMD into portLevelDmdArea, relocated there (request 145, BIG_LEVEL.md; defined only with TM2_PORT_BIG_LEVEL)
+portLevelDmdBase	-	4	0	one:levelarea+	bss	new	-	where the last load put the level file: 0x80019C40 or portLevelDmdArea (0 = no load yet: 0x80019C40) (request 145)
+portLevelDmdSize	-	4	0	one:levelarea+	bss	new	-	the loaded level file's bytes; 0 = no file, or refused (its whole sectors do not fit the area) (request 145)
+portLevelRelocMarks	-	levelarea/32	0	one:levelarea+	bss	new	-	a bit per word of the area: moved (or a node walked) by portLevelRelocate, so a shared word moves once (request 145)
+portLevelDmdArea	-	levelarea	0	one:levelarea+	bss	new	-	the level DMD's load area: TM2_PORT_LEVEL_DMD_AREA_BYTES (big_level.h: 2 MiB and one CD sector of overrun), used when portLevelOptions bit 0 is set (request 145, BIG_LEVEL.md)
 portStackGuard	-	16	0	one	bss	new	-	the 16 bytes right below portStack: written only by a stack overflow (request 89, ONLINE_ROLLBACK.md 25.3; the port may fill and check it)
 portStack	-	0x10000	0	one	bss	new	-	the port variant's stack, 64 KB: crt0's sp is its end (build_source_only.py sets crt0's stack word and the EXE header's s_addr; request 89, ONLINE_ROLLBACK.md 25.1)

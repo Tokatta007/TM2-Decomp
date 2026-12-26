@@ -99,6 +99,7 @@ extern s32 fileioLoadFileIntoRam(u8 *, char *);
 #endif
 #include "semantic/car_dropin.h"  /* request 33: portCarLoadDone */
 #include "semantic/port_rollback.h"   /* request 48: SEED (the load's seed) */
+#include "semantic/big_level.h"   /* request 145: portLevelLoad */
 /* The car handed to portCarLoadGroup (TM2_PORT_CARS): retail's signed byte; request 42 item 3: the car number
    (car_numbers.h: portCarLoadGroup keeps it per group and loads a mod's base from the disc when no buffer is set) */
 #ifdef TM2_PORT_CAR_NUMBERS
@@ -331,7 +332,13 @@ void __attribute__((section(".text_8012BAFC"))) sessionLoadArenaAndCars(struct T
     portCarClutsCopyAll();
 #endif
     screenDisplayToDisplay(0, 1);
+#if TM2_BIG_LEVEL
+    /* request 145 (BIG_LEVEL.md): with portLevelOptions bit 0 the level DMD goes to portLevelDmdArea (relocated there;
+       0 bytes taken here, so the car DMDs start at 0x80019C40), else retail's load */
+    size = portLevelLoad(settingsLevelDmdFileName(settings));
+#else
     size = fileioLoadFileIntoRam((u8 *)0x80019C40, settingsLevelDmdFileName(settings));
+#endif
     arenaResetSystems(settings->f20);
     fontPrintCenteredXY(0, 159, 40, msg);
     if (portCarOptions & TM2_PORT_CAR_OPT_HIGH_DMD) {
@@ -399,7 +406,13 @@ void __attribute__((section(".text_8012BAFC"))) sessionLoadArenaAndCars(struct T
     portCarClutsCopyAll();   /* request 33-1 (CAR_GROUPS.md 13), as above */
 #endif
     screenDisplayToDisplay(0, 1);
+#if TM2_BIG_LEVEL
+    /* request 145 (BIG_LEVEL.md): with portLevelOptions bit 0 the level DMD goes to portLevelDmdArea (relocated there;
+       0 bytes taken here, so the car DMDs start at 0x80019C40), else retail's load */
+    size = portLevelLoad(settingsLevelDmdFileName(settings));
+#else
     size = fileioLoadFileIntoRam((u8 *)0x80019C40, settingsLevelDmdFileName(settings));
+#endif
     arenaResetSystems(settings->f20);
     fontPrintCenteredXY(0, 159, 40, msg);
     off += size;

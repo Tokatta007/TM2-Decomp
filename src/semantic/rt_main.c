@@ -502,12 +502,39 @@ void __attribute__((section(".text_800D1C30"))) nullsub_1(void)
 #endif
 extern int portGlacierFire(void);   /* port_variant_arrays.c (request 120) */
 #endif
+#include "semantic/big_level.h"   /* request 145: TM2_BIG_LEVEL, TM2_LEVEL_BASE */
 void __attribute__((section(".text_800D1C70"))) worldLoadStartObjects(int flag)
 {
     unsigned int count;
     unsigned int i;
     int *p;
     int unused;
+#if TM2_BIG_LEVEL
+    /* PC port request 145 (BIG_LEVEL.md): the level file where portLevelLoad put it (0x80019C40, or relocated once in
+       portLevelDmdArea: every round start reads it as it is); the header's root words stay built for 0x80019C40 */
+    unsigned int base = TM2_LEVEL_BASE();
+
+    (void)flag;
+    (void)unused;
+    p = (int *)(base + 0x10);
+    renderSetWorldShift(*p);
+    worldLoadShift = *p;
+    count = ((unsigned int *)base)[6];
+    worldLoadPickupIndex = 0;
+    worldLoadTargetIndex = 0;
+#ifdef TM2_PORT_GLACIER_FIRE
+    portGlacierFire();   /* PC port request 120 */
+#endif
+    p = (int *)(base + 0x1C);
+    for (i = 0; i < count; i++) {
+        if (!*p) {
+            printf(D_800CE910);
+            break;
+        }
+        dbscanHierarchy(*p + (int)(base - TM2_RETAIL_LEVEL_DMD), worldLoadShift, worldLoadObject);
+        p++;
+    }
+#else
     p = (int *)0x80019C40;
     unused = *p;
     p = (int *)0x80019C44;
@@ -536,6 +563,7 @@ void __attribute__((section(".text_800D1C70"))) worldLoadStartObjects(int flag)
         dbscanHierarchy(*p, worldLoadShift, worldLoadObject);
         p++;
     }
+#endif
 #ifdef TM2_PORT_FAR_LOD
     /* PC port request 30 (FAR_LOD.md): the level's LOD records to extend. */
     portFarLodScanLevel();

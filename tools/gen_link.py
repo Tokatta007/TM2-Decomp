@@ -109,17 +109,19 @@ RETAIL_LIMITS = dict(humans=2, views=2, huds=2, viewmodes=9, ai=9, slots=15, car
                      fxsprites=150,  # effect sprites (raised by TM2_PORT_CARS, request 102)
                      renderslots=200,  # matrix slots per view (render_slots.h; TM2_PORT_RENDER_SLOTS, request 47)
                      surfaces=225,  # ground surfaces (world_surfaces.h; TM2_PORT_SURFACES, request 140)
-                     pickups=50)  # map pickup slots (pickups.h; TM2_PORT_MANY_PICKUPS, request 144)
+                     pickups=50,  # map pickup slots (pickups.h; TM2_PORT_MANY_PICKUPS, request 144)
+                     levelarea=0)  # the level DMD area's bytes (big_level.h; TM2_PORT_BIG_LEVEL, request 145; none in retail)
 
 
 def port_entry_bytes(expr, limits):
-    """entry_bytes of a tsv row: a number, or an expression of the limits (e.g. 0x70+0x40*radarblips)."""
+    """entry_bytes of a tsv row: a number, or an expression of the limits (e.g. 0x70+0x40*radarblips, levelarea/32)."""
     if re.fullmatch(r'\s*(0[xX][0-9A-Fa-f]+|\d+)\s*', expr):
         return int(expr, 0)
-    if not re.fullmatch(r'[\w\s+*()-]+', expr):
+    if not re.fullmatch(r'[\w\s+*/()-]+', expr):
         fail('port_variant_arrays.tsv: bad entry_bytes expression %r' % expr)
     try:
-        return int(eval(expr, {'__builtins__': {}}, dict(limits)))
+        v = eval(expr.replace('/', '//'), {'__builtins__': {}}, dict(limits))   # (/: whole division)
+        return int(v)
     except Exception as e:  # unknown limit name, ...
         fail('port_variant_arrays.tsv: entry_bytes %r: %s' % (expr, e))
 

@@ -80,7 +80,8 @@ CUSTOM_DEFINES = {'TM2_PORT_DARK_TOOTH', 'TM2_PORT_DT_PLAYER', 'TM2_PORT_VISUAL'
                   'TM2_PORT_SURFACES',                            # request 140: check 34 (the ground surfaces)
                   'TM2_PORT_MOVERS',                              # request 141: check 35 (the path movers)
                   'TM2_PORT_BIG_ARENA',                           # request 143: check 36 (64-bit distances)
-                  'TM2_PORT_MANY_PICKUPS'}                        # request 144: check 37 (128 pickups)
+                  'TM2_PORT_MANY_PICKUPS',                        # request 144: check 37 (128 pickups)
+                  'TM2_PORT_BIG_LEVEL'}                           # request 145: check 38 (the level DMD area)
 # full build: image -> BUILD_MANIFEST.json key
 RETAIL_IMAGES = [('psx/TM2_MAXIMAL_HYBRID.EXE', 'expected_image_sha256', 'hybrid'),
                  ('source/TM2_SOURCE.EXE', 'expected_source_only_sha256', 'source-only'),
