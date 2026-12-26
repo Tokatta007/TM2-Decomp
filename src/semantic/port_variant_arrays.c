@@ -11380,8 +11380,9 @@ int PORT_TEXT portBalancePCAiFire(void)
 }
 
 /* Bit 0: the PC's k for the PS1 caller's p (the PC passes k where the PS1 passes p). 0 = no PC value: that caller
- * keeps the PS1's blend. 60 is Dark Tooth's head (the PC's 3); 85 (screenCardDraw) and 92 (wheelSinkUpdate) are not
- * known yet. */
+ * keeps the PS1's blend. 60 is Dark Tooth's head (the PC's 3), 92 wheelSinkStep (the PC's 4, request 148). 85
+ * (screenDrawCard, the menu cards) has no PC call: it keeps the PS1's blend. Every other caller was matched to the
+ * PC's call (BALANCE.md 33). */
 int PORT_TEXT portBalancePCBlendK(int pct)
 {
     switch (pct) {
@@ -11392,27 +11393,58 @@ int PORT_TEXT portBalancePCBlendK(int pct)
     case 75: return 11;
     case 70: return 13;
     case 60: return 3;
+    case 92: return 4;
     case 40: return 20;
     }
     return 0;
 }
 
-/* Bit 0, mathBlendAngle / mathBlendValue (the angle's target already brought within half a turn): with the bit and
- * a k for `pct`, *out = value + (target - value) * k * ticks / 100 (the PC's k * delta * ticks / 100, ticks the
- * frame's 60ths of a second: 3 at 20 fps), at least 1 unit toward the target, and 1; else 0 (the PS1's blend). The
- * product is split at 100 so a large difference cannot overflow. */
+/* Bit 0, the PC's step (PC 0x48CB04): value + d * k * ticks / 100 (ticks the frame's 60ths of a second: 3 at
+ * 20 fps); no step but value != target: 1 unit the way d points; else never past the target. The product is split at
+ * 100 so a large difference cannot overflow. */
+int PORT_TEXT portBalancePCStep(int value, int target, int d, int k)
+{
+    int t, n;
+
+    t = k * timerGetFrameTicks();
+    n = value + (d / 100) * t + (d % 100) * t / 100;
+    if (n == value) {
+        if (value != target)
+            n = d > 0 ? value + 1 : value - 1;
+    } else if (value < target) {
+        if (n > target)
+            n = target;
+    } else if (n < target)
+        n = target;
+    return n;
+}
+
+/* Bit 0, mathBlendValue (PC 0x48CAEC): with the bit and a k for `pct`, *out = the PC's step and 1; else 0 (the PS1's
+ * blend). */
 int PORT_TEXT portBalancePCBlend(int value, int target, int pct, int *out)
 {
-    int k, d, t, s;
+    int k;
 
     if (!BALPC(TM2_BALPC_PHYSICS) || (k = portBalancePCBlendK(pct)) == 0)
         return 0;
-    d = target - value;
-    t = k * timerGetFrameTicks();
-    s = (d / 100) * t + (d % 100) * t / 100;
-    if (s == 0 && d != 0)
-        s = d > 0 ? 1 : -1;
-    *out = value + s;
+    *out = portBalancePCStep(value, target, target - value, k);
+    return 1;
+}
+
+/* Bit 0, mathBlendAngle (PC 0x48CA54), before the PS1's half-turn rule: the difference always the short way round
+ * (the PC brings it into -2047..2046 by 4095s), then the PC's step; the caller bounds the result. */
+int PORT_TEXT portBalancePCBlendAngle(int angle, int target, int pct, int *out)
+{
+    int k, d;
+
+    if (!BALPC(TM2_BALPC_PHYSICS) || (k = portBalancePCBlendK(pct)) == 0)
+        return 0;
+    d = target - angle;
+    while (d >= 2047)
+        d -= 4095;
+    while (d < -2047)
+        d += 4095;
+    *out = portBalancePCStep(angle, target, d, k);
     return 1;
 }
 

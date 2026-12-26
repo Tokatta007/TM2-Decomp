@@ -187,7 +187,8 @@
  * the same rules: 0 = retail, put the word in the ruleset hash next to portBalance and portBalance2. */
 #define TM2_BALPC_PHYSICS     0x0001  /* bit 0: mathBlendAngle / mathBlendValue step toward the target by k * ticks
                                          / 100 of the way a frame, at least 1 unit (the PC's smoothing), k from the
-                                         caller's p (portBalancePCBlendK); a p with no k keeps the PS1's blend */
+                                         caller's p (portBalancePCBlendK); a p with no k keeps the PS1's blend; never
+                                         past the target, and an angle always the short way round (request 148) */
 #define TM2_BALPC_FIRES       0x0002  /* bit 1: a ground fire ignites cars once its age passes 6 frames (retail 20) */
 #define TM2_BALPC_RICOCHET    0x0004  /* bit 2: a human's own ricochet bomb can hit him at life <= 340 (3 s; retail
                                          < 398); every bomb's power (400 - life) * 30 / 400, at least 15 (retail
@@ -371,6 +372,9 @@ extern int  portBalancePCAiFire(void);              /* request 142: aiCarSetupPr
                                                         the cars are set up before the first roundStart) */
 extern int  portBalancePCBlend(int value, int target, int pct, int *out); /* request 142 bit 0: mathBlendAngle /
                                                         Value: 1 = *out is the PC's step, 0 = the PS1's blend */
+extern int  portBalancePCStep(int value, int target, int d, int k); /* request 148 bit 0: the PC's step (0x48CB04) */
+extern int  portBalancePCBlendAngle(int angle, int target, int pct, int *out); /* request 148 bit 0: mathBlendAngle,
+                                                        before the PS1's half-turn rule: the PC's short way round */
 extern int  portBalancePCBlendK(int pct);           /* request 142 bit 0: the PC's k for the PS1's p, 0 = none */
 extern int  portBalanceRicochetPower(int life);     /* request 142 bit 2: a ricochet bomb's power at `life` */
 extern int  portBalancePCLeapPick(int *pos);        /* request 142 bit 6: 0 = the leap may not pick a target at pos */

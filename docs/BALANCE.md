@@ -2255,7 +2255,7 @@ rollback snapshot and hash), and with it 0 every gate gives retail's number. Und
 
 | Bit | Rule | PS1 (function) | With the bit |
 |---|---|---|---|
-| 0 | Physics: the PC's smoothing | `mathBlendAngle` 80156B8C, `mathBlendValue` 80156C70: `v + ((v*p + t*(100-p))/100 - v) * rate / 30` | `v + (t - v) * k * ticks / 100` (ticks: the frame's 60ths, 3 at 20 fps), at least 1 unit toward the target; k from p: 98 -> 1, 95 -> 3, 90 -> 5, 80 -> 9, 75 -> 11, 70 -> 13, 60 -> 3 (Dark Tooth's head, the one caller of 60), 40 -> 20. p 85 (`screenCardDraw`) and 92 (`wheelSinkUpdate`), each one caller, keep the PS1's blend until their PC values are known |
+| 0 | Physics: the PC's smoothing | `mathBlendAngle` 80156B8C, `mathBlendValue` 80156C70: `v + ((v*p + t*(100-p))/100 - v) * rate / 30` | `v + (t - v) * k * ticks / 100` (ticks: the frame's 60ths, 3 at 20 fps), at least 1 unit toward the target, never past it; an angle always the short way round (request 148); k from p: 98 -> 1, 95 -> 3, 92 -> 4 (`wheelSinkStep`), 90 -> 5, 80 -> 9, 75 -> 11, 70 -> 13, 60 -> 3 (Dark Tooth's head, the one caller of 60), 40 -> 20. p 85 (`screenDrawCard`, the menu cards) has no PC call and keeps the PS1's blend |
 | 1 | Ground fires catch sooner | `groundFiresUpdate` 8010C160: ignites from age 21 | from age 7 (the PC's 20 ticks) |
 | 2 | Ricochet: owner safe 3 s, harder | `weaponRicochetUpdate` 8010CC54: a human owner hittable at life < 398; power (400 - life) / 20, at least 7 | at life <= 340; every bomb's power (400 - life) * 30 / 400, at least 15. A computer owner's window (< 396) as retail |
 | 3 | Warthog's recharge | `portBalancePeriod` (`weaponTick`): 700 | 1200 (the PC gives Warthog Hammerhead's) |
@@ -2287,7 +2287,17 @@ word for the whole match. The interval (`weaponsRoundReset`) runs after the latc
 (range). Bit 6 and Vanilla Plus bit 7 both give the leap 20. Vanilla Plus bit 18 (the ricochet's owner box) still
 applies on top of bit 2's window.
 
-**Open points:** the PC values for p 85 and 92 (bit 0); whether the Hong Kong rule measures the target's position
+**Bit 0, checked caller by caller (request 148):** the PS1 has 52 calls of the two helpers, every one with a constant
+p (`carContactPushUpdate`'s realign picks p 80 / 90 / 95 / 98 by the angle, and the PC's table at 0x4205BD picks
+9 / 5 / 3 / 1 by the same limits). The PC has 111 (inlined copies, mostly the AI's steering). Matched function by
+function, every gameplay caller's PC k is the table's for its p: 92 (`wheelSinkStep`) is the PC's 4. The PC's only
+extra calls are its analog-stick speed blends in `carThrottleSteer` (0x4168E4; no PS1 counterpart). The PC helpers
+differ from the PS1's in two more ways, both in bit 0: `mathBlendAngle` (PC 0x48CA54) always takes the difference the
+short way round (by 4095s into -2047..2046) where the PS1 only adjusts when both angles are past a quarter turn
+(`portBalancePCBlendAngle`, before the PS1's rule), and the step (PC 0x48CB04, `portBalancePCStep`) never passes the
+target. The result is bounded by the PS1's `mathBoundAngle`.
+
+**Open points:** whether the Hong Kong rule measures the target's position
 from the origin (as built) or the jumper's; whether the PC's first delay is both cooldowns (as built) or one.
 
 **Retail and the word 0:** unchanged. The three retail builds are byte-identical.

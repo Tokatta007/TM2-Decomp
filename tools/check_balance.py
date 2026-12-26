@@ -253,8 +253,10 @@ CALLERS = {
                          LEAP, 'bulletsMove', 'weaponFireSpecial', 'weaponFlameStart', 'weaponInvisibilityUpdate',
                          'weaponFireNapalm', 'aiCarStart', 'carThrottleSteer'},
     'portBalancePCAiFire': {'aiCarSetupProfile', 'portBalancePCNum'},
-    'portBalancePCBlend': {'mathBlendAngle', 'mathBlendValue'},
-    'portBalancePCBlendK': {'portBalancePCBlend'},
+    'portBalancePCBlend': {'mathBlendValue'},
+    'portBalancePCBlendAngle': {'mathBlendAngle'},         # request 148: the short way round
+    'portBalancePCBlendK': {'portBalancePCBlend', 'portBalancePCBlendAngle'},
+    'portBalancePCStep': {'portBalancePCBlend', 'portBalancePCBlendAngle'},
     'portBalanceRicochetPower': {'weaponRicochetUpdate'},
     'portBalancePCLeapPick': {'weaponHomingLeapInit'},
     'portBalancePCLeapEnds': {LEAP},
@@ -1180,7 +1182,7 @@ def check(out, defined=True):
 
     # G37 (request 142)
     bad = []
-    for fn, gate, want in (('mathBlendAngle', 'portBalancePCBlend', 1), ('mathBlendValue', 'portBalancePCBlend', 1),
+    for fn, gate, want in (('mathBlendAngle', 'portBalancePCBlendAngle', 1), ('mathBlendValue', 'portBalancePCBlend', 1),
                            ('weaponRicochetUpdate', 'portBalanceRicochetPower', 1),
                            ('weaponHomingLeapInit', 'portBalancePCLeapPick', 2), (leap, 'portBalancePCLeapEnds', 2),
                            ('aiCarSetupProfile', 'portBalancePCAiFire', 1)):
@@ -1938,9 +1940,11 @@ def ricochet_keep_run(out, link, sizes):
 def pc_rules_run(out, link, sizes):
     """G37, request 142: the PC rules' port functions in check_custom's LinkMips (timerGetFrameTicks and gameGetLevel
     stubbed): portBalancePCNum for every `what` (the bit alone, every other bit, clear), the latch, portBalancePCBlend
-    (k by p, the minimum step, a large difference, 3 and 5 ticks), portBalanceRicochetPower, portBalancePCLeapPick /
+    and portBalancePCBlendAngle (k by p, the minimum step, a large difference, 3, 5 and 8 ticks, never past the
+    target; the angle the short way round, request 148), portBalanceRicochetPower, portBalancePCLeapPick /
     Ends and portBalanceGunLife."""
     need = ('portBalancePCNum', 'portBalancePCAiFire', 'portBalancePCBlend', 'portBalancePCBlendK',
+            'portBalancePCBlendAngle', 'portBalancePCStep',
             'portBalanceRicochetPower', 'portBalancePCLeapPick', 'portBalancePCLeapEnds', 'portBalanceGunLife',
             'portBalanceLatch', 'portBalancePC', 'portBalancePCLive', 'portBalancePCShield', 'portBalancePCShieldLive',
             'portBalanceLive')
@@ -2007,33 +2011,55 @@ def pc_rules_run(out, link, sizes):
     def cdiv(a, b):
         q = abs(a) // abs(b)
         return q if (a < 0) == (b < 0) else -q
-    ktab = {98: 1, 95: 3, 90: 5, 80: 9, 75: 11, 70: 13, 60: 3, 40: 20}
+    ktab = {98: 1, 95: 3, 92: 4, 90: 5, 80: 9, 75: 11, 70: 13, 60: 3, 40: 20}
+
+    def pc_step(value, target, d, k, t):     # PC 0x48CB04
+        n = value + cdiv(d * k * t, 100)
+        if n == value:
+            return value if value == target else value + (1 if d > 0 else -1)
+        if value < target:
+            return min(n, target)
+        return max(n, target)
+
+    def pc_wrap(d):                          # PC 0x48CA54: by 4095s into -2047..2046
+        while d >= 2047:
+            d -= 4095
+        while d < -2047:
+            d += 4095
+        return d
     outp = 0x801FE000
     for p in (98, 95, 92, 90, 85, 80, 75, 70, 60, 40, 50, 0, 100):
         k = s32(lm_with(bit['PHYSICS']).run('portBalancePCBlendK', (p,)))
         if k != ktab.get(p, 0):
             bad.append('portBalancePCBlendK(%d) = %d (want %d)' % (p, k, ktab.get(p, 0)))
-    for value, target, p, t in ((0, 1000, 90, 3), (1000, 0, 90, 3), (0, 10, 98, 3), (0, -10, 98, 3), (5, 5, 90, 3),
-                                (0, 1000, 40, 5), (-2000000, 3000000, 70, 5), (0, 1000, 85, 3), (100, 99, 95, 3)):
+    cases = [(f, v, tg, p, t) for f in ('portBalancePCBlend', 'portBalancePCBlendAngle')
+             for v, tg, p, t in ((0, 1000, 90, 3), (1000, 0, 90, 3), (0, 10, 98, 3), (0, -10, 98, 3), (5, 5, 90, 3),
+                                 (0, 1000, 40, 5), (0, 1000, 85, 3), (100, 99, 95, 3), (0, 100, 40, 8),
+                                 (0, -100, 40, 8), (10, 0, 40, 9), (0, 1000, 92, 3))]
+    cases += [('portBalancePCBlend', -2000000, 3000000, 70, 5)]
+    cases += [('portBalancePCBlendAngle', v, tg, p, 3) for v, tg, p in (
+        (-900, 1500, 90), (900, -1500, 90), (2000, -2000, 40), (-2000, 2000, 40), (0, 2047, 70), (0, -2047, 70),
+        (0, 2046, 70), (100, 4200, 80), (-1500, 1500, 98), (1100, -1100, 95))]
+    for fn, value, target, p, t in cases:
         ticks[0] = t
         for live in (bit['PHYSICS'], 0, 0xFFFFFFFF & ~bit['PHYSICS']):
             lm = lm_with(live)
             lm.m.wr(outp, 4, 0x12345678)
-            r = s32(lm.run('portBalancePCBlend', (value, target, p, outp)))
+            r = s32(lm.run(fn, (value & 0xFFFFFFFF, target & 0xFFFFFFFF, p, outp)))
             k = ktab.get(p, 0) if live & bit['PHYSICS'] else 0
             if k == 0:
                 if r != 0 or lm.m.rd(outp, 4) != 0x12345678:
-                    bad.append('portBalancePCBlend(%d, %d, %d), live %X: %d (want 0, out untouched)' % (
-                        value, target, p, live, r))
+                    bad.append('%s(%d, %d, %d), live %X: %d (want 0, out untouched)' % (
+                        fn, value, target, p, live, r))
                 continue
             d = target - value
-            s = cdiv(d, 100) * k * t + cdiv((d - 100 * cdiv(d, 100)) * k * t, 100)
-            if s == 0 and d != 0:
-                s = 1 if d > 0 else -1
+            if fn == 'portBalancePCBlendAngle':
+                d = pc_wrap(d)
+            want = pc_step(value, target, d, k, t)
             got = s32(lm.m.rd(outp, 4))
-            if r != 1 or got != value + s:
-                bad.append('portBalancePCBlend(%d, %d, %d) at %d ticks = %d, %d (want 1, %d)' % (
-                    value, target, p, t, r, got, value + s))
+            if r != 1 or got != want:
+                bad.append('%s(%d, %d, %d) at %d ticks = %d, %d (want 1, %d)' % (
+                    fn, value, target, p, t, r, got, want))
     ticks[0] = 3
 
     # bit 2: the ricochet's power
