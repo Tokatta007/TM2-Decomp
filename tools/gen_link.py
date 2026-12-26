@@ -110,6 +110,7 @@ RETAIL_LIMITS = dict(humans=2, views=2, huds=2, viewmodes=9, ai=9, slots=15, car
                      renderslots=200,  # matrix slots per view (render_slots.h; TM2_PORT_RENDER_SLOTS, request 47)
                      surfaces=225,  # ground surfaces (world_surfaces.h; TM2_PORT_SURFACES, request 140)
                      pickups=50,  # map pickup slots (pickups.h; TM2_PORT_MANY_PICKUPS, request 144)
+                     targets=50,  # breakables' records (targets.h; TM2_PORT_MANY_TARGETS, request 146)
                      levelarea=0)  # the level DMD area's bytes (big_level.h; TM2_PORT_BIG_LEVEL, request 145; none in retail)
 
 

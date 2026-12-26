@@ -41,6 +41,7 @@ struct G16Spinner {            /* 60 bytes, 6 records */
     u8 pad6[50];
     struct TM2Object *object;  /* +56 */
 };
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
 extern struct G16Breakable *targetPoolGet(void);
 extern struct G16Spinner *targetActorsGet(void);
 
@@ -155,7 +156,7 @@ s32 __attribute__((section(".text_800D6FD8"))) projectileHitTest(s32 *pos, s32 o
     }
     if (owner < 50) {
         b = targetPoolGet();
-        for (i = 0; i < 50; i++) {
+        for (i = 0; i < TM2_MAX_TARGETS; i++) {   /* hit id i + 500: 500..N + 499 */
             if (b[i].health > 0 && b[i].a != -owner && DISTANCE(pos, b[i].position) < radius + 1)
                 return i + 500;
         }
@@ -312,7 +313,7 @@ void __attribute__((section(".text_800F4058"))) weaponSlamSwingUpdate(void *car,
             pos[2] += motion->pos[2];
 
             b = targetPoolGet();
-            for (i = 0; i < 50; i++) {
+            for (i = 0; i < TM2_MAX_TARGETS; i++) {
                 if (b[i].health > 0 && DISTANCE((s32 *)pos, b[i].position) < 15)
                     targetDamage(b[i].a, b[i].b, 25);
             }

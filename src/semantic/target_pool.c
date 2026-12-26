@@ -3,15 +3,16 @@ typedef unsigned char u8;
 typedef signed int s32;
 
 #pragma tm2_rdata .tm2_800CF518
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
 
-/* 20-byte target record, pool of 50 at targetPool. */
+/* 20-byte target record, pool of TM2_MAX_TARGETS (retail 50) at targetPool. */
 typedef struct TargetRecord {
     s16 type, instance, counter;  /* counter < 0: slot free */
     u8 flag, pad;
     s32 x, y, z;
 } TargetRecord;
 
-extern TargetRecord targetPool[50];
+extern TargetRecord targetPool[TM2_MAX_TARGETS];
 /* Only the target instance fields of the timed event (target_actor_events.c)
  * and the second level event (target_secondary_events.c). */
 typedef struct { signed char active, done; s16 instance; u8 pad_04[40]; } TM2TimedEvent;
@@ -31,7 +32,7 @@ void __attribute__((section(".text_80124EF8"))) targetPoolReset(void)
 {
     s32 i;
     s16 freed = -1;
-    for (i = 49 * 20; i >= 0; i -= 20)
+    for (i = (TM2_MAX_TARGETS - 1) * 20; i >= 0; i -= 20)
         *(s16 *)((u8 *)targetPool + i + 4) = freed;
     targetActorsReset();
 }
@@ -110,7 +111,7 @@ TargetRecord * __attribute__((section(".text_801250CC"))) targetPoolGet(void)
 s32 __attribute__((section(".text_801250DC"))) targetPoolFindFree(void)
 {
     s32 i;
-    for (i = 0; i < 50; i++)
+    for (i = 0; i < TM2_MAX_TARGETS; i++)
         if (targetPool[i].counter < 0)
             return i;
     return -1;

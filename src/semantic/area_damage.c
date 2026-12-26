@@ -20,6 +20,7 @@ extern int aiCarCount(void);
 extern int carObjectId(int, u8 human);
 extern void carApplyDamage(int, int, int *, int, int);
 extern void fxExplosion48(int *, u8 flag);
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
 extern struct TM2Breakable *targetPoolGet(void);
 extern struct TM2Spinner *targetActorsGet(void);
 #include "semantic/world.h"
@@ -96,7 +97,7 @@ void __attribute__((section(".text_8010B5C4"))) areaDamage(int *center, short st
         }
     }
     breakables = targetPoolGet();
-    for (i = 0; i < 50; i++) {
+    for (i = 0; i < TM2_MAX_TARGETS; i++) {
         if (breakables[i].health > 0 && DISTANCE(center, breakables[i].position) < 50)
             targetDamage(breakables[i].a, breakables[i].b, 25);
     }

@@ -41,6 +41,7 @@
 #include "semantic/movers.h"   /* request 141: portMovers, portMoverCount */
 #include "semantic/big_arena.h"   /* request 143: portDist2 / portDist3 / portVecNormal */
 #include "semantic/pickups.h"   /* request 144: TM2_MAX_PICKUPS */
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
 #include "semantic/big_level.h"   /* request 145: portLevelDmdArea, portLevelLoad */
 #include "semantic/port_rollback.h"
 #include "semantic/port_far_lod.h"    /* request 98: struct TM2PortFarLodBudget */
@@ -1560,6 +1561,12 @@ unsigned short portSectionLastSurface[TM2_WORLD_SECTIONS] PORT_BSS = {0};
 #if TM2_MAX_PICKUPS > TM2_RETAIL_PICKUPS
 unsigned char pickupSlots[TM2_MAX_PICKUPS * 16] __attribute__((aligned(4))) PORT_BSS = {0};
 unsigned char *pickupObjects[TM2_MAX_PICKUPS] PORT_BSS = {0};
+#endif
+/* Request 146 (TM2_PORT_MANY_TARGETS, targets.h, docs/MANY_TARGETS.md): the breakables' records (20 bytes) and their
+ * level objects by instance, TM2_MAX_TARGETS of each (tsv group targets+). */
+#if TM2_MAX_TARGETS > TM2_RETAIL_TARGETS
+unsigned char targetPool[TM2_MAX_TARGETS * 20] __attribute__((aligned(4))) PORT_BSS = {0};
+unsigned int objRegTargetObjects[TM2_MAX_TARGETS] PORT_BSS = {0};
 #endif
 
 /* The five pair tables ([slot][slot], carPairsUpdate): the row stride is the slot limit. */

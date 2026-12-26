@@ -266,6 +266,10 @@ area: portLevelRelocate moves exactly the words that point inside the file (but 
 list's) by the delta and leaves every other byte; worldLoadStartObjects, twice (two round starts), hands
 dbscanHierarchy the roots + delta and the file's world shift, and changes nothing; portLevelLoad with the bit clear
 loads at 0x80019C40 (its size), with it set into the area (0, relocated), and refuses a file too big for the area.
+TM2_PORT_MANY_TARGETS (check 39, request 146, docs/MANY_TARGETS.md): targetPool and objRegTargetObjects in port memory
+with room for TM2_MAX_TARGETS (N) records, the retail tables unreached; in LinkMips targetPoolReset, targetRegister,
+objRegistryAdd, objRegistriesReset, targetDamage and projectileHitTest work up to slot N - 1 and refuse slot N; the
+area damage, the special weapons, Mr. Slam's swing and the tornado compare with N.
 
 --negative-control on a build without the defines runs checks 1-3, 5, 6, 7, 8, 9, 10, 11, 12 and 13 as if they were
 there (they must fail).
@@ -6685,6 +6689,157 @@ def check_many_pickups(out, rows, relocs, limits):
     return good
 
 
+TARGET_RETAIL = ((0x801909D0, 50 * 20), (0x8018F784, 50 * 4))   # targetPool, objRegTargetObjects, retail
+# the loops of 50 over the pool that are only checked by their compare (too much state to run): function -> count
+TARGET_LOOPS = (('areaDamage', 1), ('weaponFireSpecial', 1), ('weaponSlamSwingUpdate', 1),
+                (('weaponTornadoUpdateOne', 'weaponTornadoUpdate'), 1))
+
+
+def check_many_targets(out, rows, relocs, limits, link, sizes):
+    """Request 146 (TM2_PORT_MANY_TARGETS, docs/MANY_TARGETS.md): targetPool (20 bytes) and objRegTargetObjects (4) in
+    port memory with room for TM2_MAX_TARGETS (N) entries each; no relocation of the link reaches the retail tables'
+    storage. In LinkMips: targetPoolReset frees all N records; targetRegister fills slots 0..N-1 in order and refuses
+    the next (its printf); objRegistryAdd appends N level objects (their +4 instance) and refuses the next;
+    objRegistriesReset clears all N; targetDamage finds the record in slot N - 1, takes its counter down and steps its
+    level object; projectileHitTest returns the hit id N + 499 for a breakable in the last slot. areaDamage,
+    weaponFireSpecial, weaponSlamSwingUpdate and the tornado bound their walk of the pool by N (slti / sltiu N, or
+    the byte offset 20 * N as an addiu immediate)."""
+    import bisect
+    from check_rollback import Image
+    img = Image(out)
+    syms = img.link.symbols
+    n_max = (limits or {}).get('targets', 50)
+    need = ('targetPool', 'objRegTargetObjects', 'targetPoolReset', 'targetRegister', 'objRegistryAdd',
+            'objRegistriesReset', 'targetDamage', 'projectileHitTest', 'regObjectListCount')
+    miss = [n for n in need if n not in syms and n not in img.sizes]
+    if miss:
+        print('39. request 146 targets -> FAIL: %s not in the link' % ', '.join(miss))
+        return False
+    A = lambda n: syms[n]['address'] if n in syms else img.sizes[n][0]
+    addrs = sorted({v['address'] for v in syms.values()})
+    bad, runs = [], 0
+
+    def room(name):
+        a = A(name)
+        nxt = next((x for x in addrs if x > a), None)
+        return (nxt - a) if nxt is not None else 1 << 30
+    TP, OB, CNT = A('targetPool'), A('objRegTargetObjects'), A('regObjectListCount')
+    N = n_max
+    moved = N > 50
+    for name, a, size in (('targetPool', TP, 20), ('objRegTargetObjects', OB, 4)):
+        if moved and (a < 0x80200000 or room(name) < size * N):
+            bad.append('%s at %08X with %d bytes (want port memory, %d entries)' % (name, a, room(name), N))
+    starts = sorted(r[0] for r in rows)
+    fn_at = {r[0]: r[2] for r in rows}
+
+    def owner(a):
+        k = bisect.bisect_right(starts, a) - 1
+        return fn_at[starts[k]] if k >= 0 else '?'
+    am = AddrMap.read(out / 'addrmap.tsv')
+    for va, size in TARGET_RETAIL if moved else ():
+        old = next((r[2] + va - r[0] for r in am.rows if r[0] <= va < r[1] and r[1] - r[0] == r[3] - r[2]), None)
+        if old is None:
+            continue      # (retail's definitions are not compiled when the tables move)
+        reach = {owner(p_c) for p_c, rtype, v_c, item, sym in relocs if old <= v_c < old + size}
+        if reach:
+            bad.append('the retail table at %08X is still reached from %s' % (va, ' '.join(sorted(reach))))
+
+    printed, steps = [], []
+    ACT = 0x80A78000
+    stubs = {'targetActorsReset': lambda m: 0, 'printf': lambda m: printed.append(m.r[5]) or 0,
+             'animSetStep': lambda m: steps.append((m.r[4], m.r[5])) or 0,
+             'fxExplosion12': lambda m: 0, 'fxSmokeA12': lambda m: 0, 'fxImpactDebris': lambda m: 0,
+             'humanCarCount': lambda m: 0, 'aiCarCount': lambda m: 0, 'targetActorsGet': lambda m: ACT}
+    lm = LinkMips(img, stubs)
+    END = TP + 20 * N
+    lm.m.wr(END, 4, 0x5A5A5A5A)
+    for i in range(N):
+        lm.m.wr(TP + 20 * i + 4, 2, 7)
+    lm.run('targetPoolReset')
+    runs += 1
+    left = [i for i in range(N) if lm.m.rd(TP + 20 * i + 4, 2) != 0xFFFF]
+    if left or lm.m.rd(END, 4) != 0x5A5A5A5A:
+        bad.append('targetPoolReset: records not freed %s, past the table %08X' % (left[:8], lm.m.rd(END, 4)))
+    V = 0x80A70000
+    for i in range(N + 1):
+        lm.m.wr(V, 4, 1000 + i)
+        lm.m.wr(V + 4, 4, 2000 + i)
+        lm.m.wr(V + 8, 4, 3000 + i)
+        lm.run('targetRegister', (501, i, V))
+        runs += 1
+    wrong = [i for i in range(N) if [lm.m.rd(TP + 20 * i + o, n) for o, n in ((0, 2), (2, 2), (4, 2), (6, 1), (8, 4),
+                                                                                 (12, 4), (16, 4))] !=
+             [501, i, 2, 1, 1000 + i, 2000 + i, 3000 + i]]
+    if wrong or len(printed) != 1 or lm.m.rd(END, 4) != 0x5A5A5A5A:
+        bad.append('targetRegister x %d: wrong slots %s, printf %d times, past the table %08X' % (
+            N + 1, wrong[:8], len(printed), lm.m.rd(END, 4)))
+    # the level objects: N + 1 objects of type 9, id 501
+    OBJ = 0x80A80000
+    lm.m.wr(CNT, 4, 0)
+    after = lm.m.rd(OB + 4 * N, 4)
+    for i in range(N + 1):
+        o = OBJ + 16 * i
+        lm.m.wr(o, 1, 9)
+        lm.m.wr(o + 4, 2, 0xBEEF)
+        lm.run('objRegistryAdd', (o, 501))
+        runs += 1
+    wrong = [i for i in range(N) if lm.m.rd(OB + 4 * i, 4) != OBJ + 16 * i or lm.m.rd(OBJ + 16 * i + 4, 2) != i]
+    if wrong or lm.m.rd(CNT, 4) != N or lm.m.rd(OBJ + 16 * N + 4, 2) != 0xBEEF or lm.m.rd(OB + 4 * N, 4) != after:
+        bad.append('objRegistryAdd x %d: wrong %s, count %d, the extra object +4 %04X' % (
+            N + 1, wrong[:8], lm.m.rd(CNT, 4), lm.m.rd(OBJ + 16 * N + 4, 2)))
+    # targetDamage on the last slot (counter 2): down to -3, its level object stepped to 1
+    got = s32(lm.run('targetDamage', (501, N - 1, 5)))
+    miss_ = s32(lm.run('targetDamage', (501, N, 5)))
+    runs += 2
+    if got != 1 or miss_ != 0 or lm.m.rd(TP + 20 * (N - 1) + 4, 2) != 0xFFFD or \
+            steps != [(OBJ + 16 * (N - 1), 1)] or lm.m.rd(TP + 20 * (N - 2) + 4, 2) != 2:
+        bad.append('targetDamage(501, %d, 5) = %d (and %d past), counter %04X, steps %s' % (
+            N - 1, got, miss_, lm.m.rd(TP + 20 * (N - 1) + 4, 2), [(hex(a), b) for a, b in steps]))
+    lm.run('objRegistriesReset')
+    runs += 1
+    left = [i for i in range(N) if lm.m.rd(OB + 4 * i, 4)]
+    if left or lm.m.rd(CNT, 4) != 0:
+        bad.append('objRegistriesReset: objects left in %s, count %d' % (left[:8], lm.m.rd(CNT, 4)))
+    # projectileHitTest: no cars, six free actors, one live breakable in the last slot at the point
+    for k in range(6 * 60):
+        lm.m.wr(ACT + k, 1, 0xFF)
+    for i in range(N):
+        lm.m.wr(TP + 20 * i + 4, 2, 0xFFFF)
+    rec = TP + 20 * (N - 1)
+    lm.m.wr(rec + 4, 2, 3)
+    for j, v in enumerate((5000, 6000, 100)):
+        lm.m.wr(rec + 8 + 4 * j, 4, v)
+        lm.m.wr(V + 4 * j, 4, v + 3)
+    hit = s32(lm.run('projectileHitTest', (V, 1, 15, -1)))
+    lm.m.wr(rec + 4, 2, 0xFFFF)
+    none = s32(lm.run('projectileHitTest', (V, 1, 15, -1)))
+    runs += 2
+    if hit != N + 499 or none != 0:
+        bad.append('projectileHitTest: %d with the last slot live (want %d), %d with none' % (hit, N + 499, none))
+    for fn, want in TARGET_LOOPS:
+        names_ = fn if isinstance(fn, tuple) else (fn,)
+        here = [n for n in names_ if n in sizes]
+        if not here:
+            bad.append('%s not in the link' % names_[0])
+            continue
+        hits = 0
+        for n in here:
+            start, size = sizes[n]
+            hits += slt_immediates(link, start, size).get(N, 0)
+            hits += sum(1 for a in range(start, start + size, 4)        # addiu r, r, 20 * N: a byte-offset bound
+                        if link.word(a) >> 26 == 9 and link.word(a) & 0xFFFF == 20 * N)
+        if hits < want:
+            bad.append('%s bounds its walk by %d (or %d bytes) %d times (want %d)' % (
+                '/'.join(here), N, 20 * N, hits, want))
+    good = not bad
+    print('39. request 146: %d breakables (%d runs): the tables in port memory, the retail ones unreached, '
+          'reset / register / objects / damage / hit test at the last slot, the weapons\' bounds -> %s' % (
+              N, runs, 'ok' if good else 'FAIL'))
+    for b in bad[:12]:
+        print('     ' + b)
+    return good
+
+
 BIG_LEVEL_FILES = ('FREEWAY', 'DISH', 'PARIS', 'PARIS2', 'ISLANDS', 'ROOF', 'ROOF2', 'GLACIER', 'GLACIER2', 'DEN', 'HKONG',
                    'SWAMP', 'BURB', 'SROOF')
 
@@ -6869,6 +7024,7 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
     big_arena = 'TM2_PORT_BIG_ARENA' in names or not defined
     many_pickups = 'TM2_PORT_MANY_PICKUPS' in names or not defined
     big_level = 'TM2_PORT_BIG_LEVEL' in names or not defined
+    many_targets = 'TM2_PORT_MANY_TARGETS' in names or not defined
 
     def port_fns(label, fns, rand_reach=True, allowed_rand=()):
         missing = sorted(n for n in fns if kinds.get(n) != 'port')
@@ -7499,6 +7655,8 @@ def check(out, names, e0, defined=True, expect=False, limits=None):
         ok = check_many_pickups(out, rows, relocs, limits) and ok   # 37. request 144
     if big_level:
         ok = check_big_level(out, limits) and ok          # 38. request 145
+    if many_targets:
+        ok = check_many_targets(out, rows, relocs, limits, link, sizes) and ok   # 39. request 146
 
     bad = []
     for name, size in STORAGE.items():
@@ -7556,7 +7714,8 @@ def main():
                                                         'TM2_PORT_DT_SWOOP', 'TM2_PORT_TEAM_LOCKS',
                                                         'TM2_PORT_HUMAN_WRECK', 'TM2_PORT_SURFACES',
                                                         'TM2_PORT_MOVERS', 'TM2_PORT_BIG_ARENA',
-                                                        'TM2_PORT_MANY_PICKUPS', 'TM2_PORT_BIG_LEVEL'})
+                                                        'TM2_PORT_MANY_PICKUPS', 'TM2_PORT_BIG_LEVEL',
+                                                        'TM2_PORT_MANY_TARGETS'})
     if not relevant and not a.negative_control:
         print('requests 42 / 46 / 47: no TM2_PORT_DARK_TOOTH / _DT_PLAYER / _VISUAL / _CAR_NUMBERS / _FAR_LOD / '
               '_FAR_DISTANCE / _RENDER_SLOTS in %s: nothing to check' % a.out)

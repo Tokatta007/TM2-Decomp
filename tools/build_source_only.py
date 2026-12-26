@@ -351,7 +351,8 @@ PORT_LIMIT_MACROS = {'humans': 'TM2_MAX_HUMANS', 'views': 'TM2_MAX_VIEWS', 'huds
                      'renderslots': 'TM2_MAX_RENDER_SLOTS',  # (render_slots.h, request 47, TM2_PORT_RENDER_SLOTS)
                      'surfaces': 'TM2_MAX_SURFACES',  # (world_surfaces.h, request 140, TM2_PORT_SURFACES)
                      'pickups': 'TM2_MAX_PICKUPS',  # (pickups.h, request 144, TM2_PORT_MANY_PICKUPS)
-                     'levelarea': 'TM2_PORT_LEVEL_DMD_AREA_BYTES'}  # (big_level.h, request 145, TM2_PORT_BIG_LEVEL)
+                     'levelarea': 'TM2_PORT_LEVEL_DMD_AREA_BYTES',  # (big_level.h, request 145, TM2_PORT_BIG_LEVEL)
+                     'targets': 'TM2_MAX_TARGETS'}  # (targets.h, request 146, TM2_PORT_MANY_TARGETS)
 
 
 def placement_limits(value):
@@ -416,7 +417,7 @@ def port_limits(defines):
         src = Path(tmp) / 'limits.c'
         src.write_text('#include "semantic/players.h"\n#include "semantic/spu_voices.h"\n'
                        '#include "semantic/render_slots.h"\n#include "semantic/world_surfaces.h"\n'
-                       '#include "semantic/pickups.h"\n#include "semantic/big_level.h"\n' + ''.join(
+                       '#include "semantic/pickups.h"\n#include "semantic/big_level.h"\n#include "semantic/targets.h"\n' + ''.join(
             'int limit_%s = %s;\n' % (k, m) for k, m in sorted(PORT_LIMIT_MACROS.items())), encoding='ascii', newline='\n')
         text = preprocess(src, Path(tmp) / 'limits.i', defines).decode('ascii', errors='replace')
     out = {}

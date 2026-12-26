@@ -8,10 +8,11 @@ extern TM2RegObject *carTurboObjects[],*D_8018F624[],*objRegPedestrians[],*objRe
 extern TM2RegObject *objRegistryId2324,*objRegistryId2325,*objRegistryId689,*objRegistryId3103,*regObject669,*regObject3004,*regObject3005,*regObject3101,*regObject3200;
 extern s32 regObjectListCount;
 #include "semantic/world.h"
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
 #include "semantic/car_groups.h"
 #include "semantic/car_specials.h"
 
-/* The ids 500..510 and 519..520 are appended to a list of up to 50 objects. */
+/* The ids 500..510 and 519..520 are appended to a list of up to TM2_MAX_TARGETS (retail 50) objects. */
 #define APPEND_CASES case 500: case 501: case 502: case 503: case 504: case 505: case 506: case 507: case 508: case 509: case 510: case 519: case 520
 
 #define SET(slot) if (object->type == 9) slot = object; break
@@ -57,7 +58,7 @@ void __attribute__((section(".text_80123F78"))) objRegistryAdd(TM2RegObject *obj
     APPEND_CASES:
         if (object->type == 9) {
             count = regObjectListCount;
-            if (count < 50) {
+            if (count < TM2_MAX_TARGETS) {
                 objRegTargetObjects[count] = object;
                 object->index = count;
                 regObjectListCount = count + 1;

@@ -40,7 +40,8 @@ typedef struct { s16 v[4]; } TM2Pair8;
 
 extern TM2LevelEvent targetLevelEvent;
 extern TM2TimedEvent targetPlayerEvents[2];
-extern TM2TargetRecord targetPool[50];
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
+extern TM2TargetRecord targetPool[TM2_MAX_TARGETS];
 extern TM2Pair8 targetDebrisAngles;
 #pragma tm2_absolute targetLevelEvent
 #pragma tm2_absolute targetPlayerEvents
