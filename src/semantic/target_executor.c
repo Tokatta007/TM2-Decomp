@@ -20,7 +20,8 @@ typedef struct TargetObject {
     u8 state;
 } TargetObject;
 
-extern TargetRecord targetPool[50];
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
+extern TargetRecord targetPool[TM2_MAX_TARGETS];
 extern u16 targetTimedEvent[];
 extern u16 targetLevelEvent[];
 /* Per-player target slots (44 bytes): +0 hit, +1 blocked, +2 instance. */
@@ -85,7 +86,7 @@ s32 __attribute__((section(".text_80125118"))) targetDamage(s32 type, s32 instan
     found = -1;
     n = 0;
     r = targetPool;
-    for (; n < 50; n++, r++) {
+    for (; n < TM2_MAX_TARGETS; n++, r++) {
         if (r->type == type && r->instance == instance && r->counter > 0)
             found = n;
     }

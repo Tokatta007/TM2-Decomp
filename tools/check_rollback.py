@@ -1733,6 +1733,18 @@ class MiniMips:
             self.set(rt, v)
         elif op in (40, 41, 43):
             self.wr((r[rs] + simm) & 0xFFFFFFFF, {40: 1, 41: 2, 43: 4}[op], r[rt])
+        elif op in (34, 38, 42, 46):                        # lwl lwr swl swr (little-endian; a struct copy)
+            ea = (r[rs] + simm) & 0xFFFFFFFF
+            al, b, M = ea & ~3, ea & 3, 0xFFFFFFFF
+            mem, v = self.rd(al, 4), r[rt] & M
+            if op == 34:
+                self.set(rt, (v & (0x00FFFFFF >> (8 * b))) | ((mem << (24 - 8 * b)) & M))
+            elif op == 38:
+                self.set(rt, (v & ((0xFFFFFF00 << (8 * (3 - b))) & M)) | (mem >> (8 * b)))
+            elif op == 42:
+                self.wr(al, 4, (mem & ((0xFFFFFF00 << (8 * b)) & M)) | (v >> (24 - 8 * b)))
+            else:
+                self.wr(al, 4, (mem & (0x00FFFFFF >> (8 * (3 - b)))) | ((v << (8 * b)) & M))
         else:
             raise RuntimeError('%08X: opcode %d' % (pc, op))
         return None

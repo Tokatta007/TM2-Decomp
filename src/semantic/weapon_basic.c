@@ -45,6 +45,7 @@ extern int carPairDistance(int, int);
 extern void fxExplosion48(void *, u8 flag);
 extern void carApplyDamage(int, int, int, int, int);
 struct TM2NearRecord { short a, b, active, pad; int pos[3]; };
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
 extern struct TM2NearRecord *targetPoolGet(void);
 extern int targetDamage(int, int, int);
 struct TM2ObjectRecord { unsigned char pad0[4]; short state; unsigned char pad6[50]; struct TM2Object *actor; };
@@ -363,7 +364,7 @@ weaponFireSpecial(void *car, unsigned int human)
         }
         if (MODE) {
             near = targetPoolGet();
-            for (i = 0; i < 50; i++) {
+            for (i = 0; i < TM2_MAX_TARGETS; i++) {
                 if (near[i].active > 0 && DISTANCE(motion->pos, near[i].pos) < 100)
                     targetDamage(near[i].a, near[i].b, 15);
             }

@@ -79,6 +79,7 @@ extern void fxRandomDebrisBurst(void *position);
 extern void fxSmokeB12(s32 object, s32 value);
 extern void mathMulTransVec(const void *matrix, const s32 *input, s32 *output);
 extern int ratan2(s32 y, s32 x);
+#include "semantic/targets.h"   /* request 146: TM2_MAX_TARGETS */
 extern struct TM2NearRecord *targetPoolGet(void);
 extern s32 targetDamage(s32 a0, s32 a1, s32 kind);
 extern struct TM2ObjectRecord *targetActorsGet(void);
@@ -227,7 +228,7 @@ weaponTornadoUpdate(void)
 
     if (OWNER->identity < 50) {
         near_record = targetPoolGet();
-        for (index = 0; index < 50; index++) {
+        for (index = 0; index < TM2_MAX_TARGETS; index++) {
             if (near_record[index].active > 0 &&
                 DISTANCE(OWNER->position, near_record[index].position) < 35)
                 targetDamage(near_record[index].field_0, near_record[index].field_2, 4);
