@@ -160,16 +160,16 @@ s32 __attribute__((section(".text_80156B8C"))) mathBlendAngle(s32 angle, s32 tar
 {
     s32 r;
 
-    if (angle < -1024 && target > 1024)
-        target -= 4096;
-    else if (angle > 1024 && target < -1024)
-        target += 4096;
 #ifdef TM2_PORT_BALANCE
-    if (portBalancePCBlend(angle, target, pct, &r)) {   /* request 142 bit 0: the PC's step */
+    if (portBalancePCBlendAngle(angle, target, pct, &r)) {  /* request 142/148 bit 0: the PC's step, short way */
         mathBoundAngle(&r);
         return r;
     }
 #endif
+    if (angle < -1024 && target > 1024)
+        target -= 4096;
+    else if (angle > 1024 && target < -1024)
+        target += 4096;
     r = (angle * pct + target * (100 - pct)) / 100;
     r = angle + (r - angle) * timerGetFrameRate() / 30;
     mathBoundAngle(&r);
