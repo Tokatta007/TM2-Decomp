@@ -6452,14 +6452,17 @@ def check_big_arena(out, callers):
     below 2^31 SquareRoot0 gets exactly the sum and its answer is returned, at and above 2^31 the floor root and no
     call; portSumBelow3 against Python's compare; portVecNormal: the caller's own vector when every component is within
     +-32767 and the sum of squares below 2^31, else a copy halved (>> 1, k times, the least k that fits);
-    hdpIsPtInSphere: a point 2^16 + 1 away on each axis (wrapping in 32 bits) is outside a radius 0xB504 sphere."""
+    hdpIsPtInSphere: a point 2^16 + 1 away on each axis (wrapping in 32 bits) is outside a radius 0xB504 sphere.
+    All with portBigArena 1. Request 149, with portBigArena 0: every case gives retail's 32-bit expression, wraps
+    included (SquareRoot0 gets the wrapped sum, portSumBelow3 is retail's signed compare, VectorNormal gets the
+    caller's vector, hdpIsPtInSphere's wrapping point reads as inside)."""
     import math
     import random
     from check_rollback import Image
     img = Image(out)
     syms = img.link.symbols
     need = ('portDist2', 'portDist3', 'portVecNormal', 'portSumBelow3', 'sub_8013FC44', 'VectorNormal',
-            'hdpIsPtInSphere')
+            'hdpIsPtInSphere', 'portBigArena')
     miss = [n for n in need if n not in syms and n not in img.sizes]
     if miss:
         print('36. request 143 big arenas -> FAIL: %s not in the link' % ', '.join(miss))
@@ -6485,6 +6488,8 @@ def check_big_arena(out, callers):
         seen.append((m.r[4], [s32(m.rd(m.r[4] + 4 * i, 4)) for i in range(3)]))
         return 0
     lm = LinkMips(img, {'sub_8013FC44': sqrt_stub, 'VectorNormal': vn_stub})
+    BIG = syms['portBigArena']['address'] if 'portBigArena' in syms else img.sizes['portBigArena'][0]
+    lm.m.wr(BIG, 4, 1)
     rng = random.Random(143)
     cases = [(46340, 0, 0), (46341, 0, 0), (-46341, 0, 0), (32768, 32768, 0), (32767, 32768, 0), (0, 0, 0),
              (46340, 1, 0), (26754, 26754, 26754), (26755, 26754, 26754), (-0x80000000, 0, 0),
@@ -6536,10 +6541,47 @@ def check_big_arena(out, callers):
         runs += 1
         if got != want:
             bad.append('hdpIsPtInSphere(%s, 0xB504, %s) = %d (want %d)' % (p, ctr, got, want))
+
+    # request 149: portBigArena 0 = retail's 32-bit math, wraps included
+    lm.m.wr(BIG, 4, 0)
+    w32 = lambda x: ((x + (1 << 31)) & 0xFFFFFFFF) - (1 << 31)
+    for c in cases:
+        for fn, comps in (('portDist2', c[:2]), ('portDist3', c)):
+            total = w32(sum(w32(v * v) for v in comps))
+            del calls[:]
+            got = lm.run(fn, comps)
+            runs += 1
+            want = ((total & 0xFFFFFFFF) * 7 + 3) & 0x7FFFFFFF
+            if calls != [total & 0xFFFFFFFF] or got != want:
+                bad.append('retail %s%s: SquareRoot0 got %s, returned %d (want [%d], %d)' % (
+                    fn, comps, calls, got, total & 0xFFFFFFFF, want))
+        for r in (0, 1, 0xB504, 46340):
+            total = w32(sum(w32(v * v) for v in c))
+            got = lm.run('portSumBelow3', c + (r * r,))
+            runs += 1
+            if got != (not (total < 0 or total >= r * r)):
+                bad.append('retail portSumBelow3%s = %d' % (c + (r * r,), got))
+        IN, OUTV = 0x80A70000, 0x80A70100
+        for i, v in enumerate(c):
+            lm.m.wr(IN + 4 * i, 4, v & 0xFFFFFFFF)
+        del seen[:]
+        lm.run('portVecNormal', (IN, OUTV))
+        runs += 1
+        if len(seen) != 1 or seen[0][0] != IN or seen[0][1] != [w32(x) for x in c]:
+            bad.append('retail portVecNormal%s: VectorNormal got %s (want its own)' % (c, seen))
+    for p, ctr, want in (((0x10001, 0x10001, 0), (0, 0, 0), 1), ((100, 0, 0), (0, 0, 0), 1),
+                         ((46341, 0, 0), (0, 0, 0), 0), ((-40000, 40000, 0), (0, 0, 0), 0)):
+        for i in range(3):
+            lm.m.wr(P + 4 * i, 4, p[i] & 0xFFFFFFFF)
+            lm.m.wr(C + 4 * i, 4, ctr[i] & 0xFFFFFFFF)
+        got = lm.run('hdpIsPtInSphere', (P, 0xB504, C))
+        runs += 1
+        if got != want:
+            bad.append('retail hdpIsPtInSphere(%s, 0xB504, %s) = %d (want %d)' % (p, ctr, got, want))
     good = not bad
-    print('36. request 143: 64-bit distances (%d runs): the callers, SquareRoot0 below 2^31 and the floor root above, '
-          'the 64-bit compare, VectorNormal on a fitting vector, hdpIsPtInSphere far away -> %s' % (
-              runs, 'ok' if good else 'FAIL'))
+    print('36. requests 143/149: 64-bit distances (%d runs): the callers, SquareRoot0 below 2^31 and the floor root '
+          'above, the 64-bit compare, VectorNormal on a fitting vector, hdpIsPtInSphere far away; with portBigArena 0 '
+          'retail\'s 32-bit math, wraps included -> %s' % (runs, 'ok' if good else 'FAIL'))
     for b in bad[:12]:
         print('     ' + b)
     return good
