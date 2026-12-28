@@ -15312,6 +15312,9 @@ int portBalancePCShieldLive PORT_BSS = 0;
    only with TM2_PORT_MOVERS, match state */
 struct TM2PortMover portMovers[TM2_MOVERS_MAX] PORT_BSS = {{{0}}};
 int portMoverCount PORT_BSS = 0;
+/* request 149 (big_arena.h, BIG_ARENA.md): the big-arena math's switch, set by the port (0 = retail's 32-bit math);
+   every variant, used only with TM2_PORT_BIG_ARENA, match state */
+int portBigArena PORT_BSS = 0;
 #if TM2_BIG_LEVEL
 /* request 145 (big_level.h, BIG_LEVEL.md): the level DMD's load area and its switch; only with TM2_PORT_BIG_LEVEL.
    Load-time state: written by portLevelLoad, the same for the whole match (the level nodes' fields a step writes are
@@ -16042,10 +16045,13 @@ static int PORT_TEXT portRoot64(unsigned int hi, unsigned int lo)
     return (int)r;   /* at most about 3.7e9 for 32-bit positions; under 2^31 for anything under 1.2e9 apart */
 }
 
+/* Request 149: with portBigArena 0, each function below is retail's own 32-bit expression (wraps included). */
 int PORT_TEXT portDist2(int dx, int dy)
 {
     unsigned int hi = 0, lo = 0;
 
+    if (!portBigArena)
+        return sub_8013FC44(dx * dx + dy * dy);
     portAddSquare64(dx, &hi, &lo);
     portAddSquare64(dy, &hi, &lo);
     return portRoot64(hi, lo);
@@ -16055,6 +16061,8 @@ int PORT_TEXT portDist3(int dx, int dy, int dz)
 {
     unsigned int hi = 0, lo = 0;
 
+    if (!portBigArena)
+        return sub_8013FC44(dx * dx + dy * dy + dz * dz);
     portAddSquare64(dx, &hi, &lo);
     portAddSquare64(dy, &hi, &lo);
     portAddSquare64(dz, &hi, &lo);
@@ -16065,7 +16073,12 @@ int PORT_TEXT portDist3(int dx, int dy, int dz)
 int PORT_TEXT portSumBelow3(int dx, int dy, int dz, int r2)
 {
     unsigned int hi = 0, lo = 0;
+    int sum;
 
+    if (!portBigArena) {
+        sum = dx * dx + dy * dy + dz * dz;   /* hdpIsPtInSphere's retail test */
+        return !(sum < 0 || sum >= r2);
+    }
     portAddSquare64(dx, &hi, &lo);
     portAddSquare64(dy, &hi, &lo);
     portAddSquare64(dz, &hi, &lo);
@@ -16080,6 +16093,10 @@ void PORT_TEXT portVecNormal(int *in, int *out)
     unsigned int hi, lo;
     int i, fits, *p;
 
+    if (!portBigArena) {
+        VectorNormal(in, out);
+        return;
+    }
     p = in;
     v[0] = in[0];
     v[1] = in[1];

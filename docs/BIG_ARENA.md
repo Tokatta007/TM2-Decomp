@@ -67,11 +67,28 @@ The game's arenas stay well inside both limits (Hong Kong's diagonal is about 31
 - `mathMulMatVec` (4.12 matrix times a 32-bit vector): about 524,000, as above.
 - The root itself: `portDist3` returns an int, correct up to 2^31 - 1 apart (far past any arena).
 
-## 6. Checks
+## 6. The switch (`portBigArena`, request 149)
+
+The 64-bit paths match retail only while a sum of squares stays under 2^31 and a vector's components within
++-32,767. A stock arena can go past that (something far off, a long vector), and there retail wraps. Those wraps are
+part of how the game's arenas play, so the helpers take the 64-bit paths only while the port's word `portBigArena`
+(port memory, `.port_bss`, in the rollback snapshot and hash) is non-zero:
+
+- `portBigArena` 0 (the default): `portDist2` / `portDist3` hand SquareRoot0 retail's 32-bit sum (wrapped),
+  `portSumBelow3` is `hdpIsPtInSphere`'s retail test (`sum < 0 || sum >= r * r` is outside), and `portVecNormal`
+  gives VectorNormal the caller's own vector. Every site then computes what retail computes, wraps included.
+- `portBigArena` 1: the 64-bit paths of sections 1-2.
+
+The port sets it to 1 only while a mod arena is loaded (the same on every machine) and 0 otherwise. It is defined in
+every port variant (so its address doesn't depend on the define); only the helpers read it.
+
+## 7. Checks
 
 - Retail builds are unchanged, and so is a port build without the define.
 - `check_custom.py` check 36 checks the callers (`BIG_ARENA_CALLERS`), then runs the helpers in its MIPS
   interpreter: 413 cases per helper (boundaries and seeded random ones up to 200,000) for `portDist2` / `portDist3` (below 2^31
   `SquareRoot0` gets the exact sum, above it the floor root), `portSumBelow3`, `portVecNormal` and
-  `hdpIsPtInSphere` far away.
+  `hdpIsPtInSphere` far away, all with `portBigArena` 1. Then, with it 0, the same cases against retail's 32-bit
+  expressions: SquareRoot0 gets the wrapped sum, the signed compare, VectorNormal the caller's own vector, and a point
+  that wraps reads as inside `hdpIsPtInSphere` as in retail.
 - Not tested in game.
